@@ -73,7 +73,9 @@ CREATE INDEX IF NOT EXISTS ix_jobs_status ON jobs(status);
 
 MIGRATIONS = [("quality", "TEXT"), ("supports", "TEXT"), ("placement", "TEXT"),
               ("material_price", "REAL"),  # €/kg o €/l fijado (p. ej. el que aplicó el Excel antiguo)
-              ("linked_path", "TEXT")]     # archivo de la pieza en el Drive (filas del Excel)
+              ("linked_path", "TEXT"),
+              ("prepared_path", "TEXT"),    # .form/.gcode laminado por el slicer real, listo para enviar
+              ("prepare_state", "TEXT")]    # JSON: estado del laminado (paso, error, informe)     # archivo de la pieza en el Drive (filas del Excel)
 QUALITIES = ("rigida", "estandar", "rapida", "flexible")
 SUPPORTS = ("ninguno", "normales", "arbol")
 MESH_TYPES = ("stl", "obj", "step", "stp")
@@ -188,7 +190,7 @@ class DB:
 
 def _row(r: sqlite3.Row) -> dict:
     d = dict(r)
-    for k in ("warnings", "cost_detail", "placement"):
+    for k in ("warnings", "cost_detail", "placement", "prepare_state"):
         if d.get(k):
             try:
                 d[k] = json.loads(d[k])

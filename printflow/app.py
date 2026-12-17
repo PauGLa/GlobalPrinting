@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import shutil
+import threading
 import uuid
 from urllib.parse import unquote
 from contextlib import asynccontextmanager
@@ -208,6 +209,8 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         if r["duplicate"] and not data.allow_duplicate:
             return {"duplicate": True, "job": r["job"]}
         shutil.rmtree(path.parent, ignore_errors=True)
+        if is_mesh and _can_prepare(r["job"]):  # STL a una Form: PreForm la lamina sola en segundo plano
+            _start_prepare(r["job"]["id"], data.created_by or None)
         return r
 
     @app.delete("/api/uploads/{token}")
@@ -443,6 +446,105 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
             raise HTTPException(400, "Archivo no válido")
         _set_link(j, path, "elegido a mano", who)
         return _job(job_id)
+
+    # ---- Laminar con el slicer real (PreForm) y comprobar la impresora. Nunca imprime. ----
+    PREPARABLE = {"stl", "obj", "3mf", "step", "stp"}
+
+    def _formlabs():
+        from .integrations.formlabs import FormlabsClient
+        if not cfg.formlabs.get("enabled"):
+            raise HTTPException(400, "PreForm Server no está activado (formlabs.enabled en config.yaml)")
+        return FormlabsClient(cfg.formlabs.get("local_api") or "http://127.0.0.1:44388")
+
+    def _can_prepare(j: dict) -> bool:
+        p = cfg.printer(j.get("printer_id")) or {}
+        return bool(cfg.formlabs.get("enabled") and p.get("connector") == "formlabs" and p.get("machine_type")
+                    and j.get("file_type") in PREPARABLE and j.get("stored_path"))
+
+    def _set_state(job_id: int, **st) -> None:
+        db.update(job_id, {"prepare_state": json.dumps(st, ensure_ascii=False)})
+
+    def _start_prepare(job_id: int, who: str | None) -> None:
+        _set_state(job_id, state="en curso", step="En cola")
+        j = db.get(job_id)
+        if j["status"] == "pendiente":
+            db.update(job_id, {"status": "laminando"})
+        threading.Thread(target=_prepare, args=(job_id, who), daemon=True, name=f"prepare-{job_id}").start()
+
+    def _prepare(job_id: int, who: str | None) -> None:
+        from .integrations.formlabs import LAYER_FOR_QUALITY, FormlabsError, device_summary
+        j = db.get(job_id)
+        printer, mat = cfg.printer(j["printer_id"]) or {}, cfg.material(j["material"]) or {}
+        try:
+            fl = _formlabs()
+            settings_ = fl.scene_settings(printer["machine_type"], j["material"], LAYER_FOR_QUALITY.get(j.get("quality") or "", 0.1),
+                                          material_code=mat.get("formlabs_code"))
+            out = cfg.data_dir / "laminados" / f"{job_id:05d}_{Path(j['file_name']).stem}.form"
+            rep = fl.prepare(Path(j["stored_path"]), settings_, supports=(j.get("supports") != "ninguno"), out_form=out,
+                             progress=lambda step: _set_state(job_id, state="en curso", step=step))
+            dev = None
+            if printer.get("host"):
+                _set_state(job_id, state="en curso", step="Comprobando la impresora")
+                dev = device_summary(fl.device(printer["host"]), settings_["material_code"])
+            warns = [w for w in (j.get("warnings") or []) if "PreForm" not in w and "laminar" not in w.lower()]
+            warns += [f"PreForm: {p}" for p in rep["problems"]]
+            db.update(job_id, {"volume_ml": round(rep["volume_ml"], 2) if rep["volume_ml"] is not None else None,
+                               "est_time_s": rep["time_s"], "layers": rep["layers"],
+                               "layer_height_mm": settings_["layer_thickness_mm"],
+                               "slicer": f"PreForm {fl.version() or ''}".strip(), "print_profile": settings_.get("print_setting"),
+                               "material_profile": settings_["material_code"], "prepared_path": str(out), "sliced": 1,
+                               "warnings": json.dumps(warns, ensure_ascii=False),
+                               "status": "pendiente" if db.get(job_id)["status"] == "laminando" else db.get(job_id)["status"]})
+            ingestor.recompute(job_id)
+            _set_state(job_id, state="listo", report={**rep, "settings": settings_}, printer=dev)
+            db.log(job_id, "laminado", who or "PrintFlow",
+                   {"slicer": "PreForm", "ml": round(rep["volume_ml"] or 0, 2), "capa": settings_["layer_thickness_mm"],
+                    "material": settings_.get("label"), "tiempo_h": round((rep["time_s"] or 0) / 3600, 2)})
+        except (FormlabsError, HTTPException, KeyError) as e:
+            msg = e.detail if isinstance(e, HTTPException) else str(e)
+            if isinstance(e, KeyError):
+                msg = f"Falta en la configuración de la impresora: {e}"
+            _set_state(job_id, state="error", error=msg)
+            if db.get(job_id)["status"] == "laminando":
+                db.update(job_id, {"status": "pendiente"})
+            db.log(job_id, "error al laminar", "PrintFlow", {"motivo": msg})
+
+    @app.post("/api/jobs/{job_id}/prepare")
+    def prepare(job_id: int, x_user: str | None = Header(default=None)):
+        j = _job(job_id)
+        if not _can_prepare(j):
+            p = cfg.printer(j.get("printer_id")) or {}
+            if p.get("connector") != "formlabs":
+                raise HTTPException(400, "Por ahora solo se lamina automáticamente para las Form (PreForm)")
+            if j.get("file_type") not in PREPARABLE:
+                raise HTTPException(400, "Solo se laminan piezas sin laminar (STL, OBJ, 3MF, STEP)")
+            _formlabs()
+            raise HTTPException(400, f"Falta el tipo de máquina de {p.get('name')} en Ajustes")
+        _start_prepare(job_id, unquote(x_user) if x_user else None)
+        return _job(job_id)
+
+    @app.get("/api/printers/{printer_id}/status")
+    def printer_status(printer_id: str):
+        """Comprueba la conexión con la impresora (solo lectura)."""
+        from .integrations.formlabs import FormlabsError, device_summary
+        p = cfg.printer(printer_id)
+        if not p:
+            raise HTTPException(404, "Impresora desconocida")
+        if p.get("connector") == "formlabs":
+            if not p.get("host"):
+                return {"online": False, "text": "Falta la IP en Ajustes"}
+            try:
+                return device_summary(_formlabs().device(p["host"]))
+            except FormlabsError as e:
+                return {"online": False, "text": str(e)}
+        if p.get("connector") == "moonraker" and p.get("host"):
+            import httpx
+            try:
+                r = httpx.get(f"http://{p['host']}/printer/info", timeout=4).json().get("result", {})
+                return {"online": True, "status": r.get("state"), "text": f"Klipper: {r.get('state_message', r.get('state'))}"}
+            except (httpx.HTTPError, ValueError) as e:
+                return {"online": False, "text": f"No responde ({e.__class__.__name__})"}
+        return {"online": None, "text": "Esta impresora no tiene conexión configurada"}
 
     @app.get("/api/settings")
     def get_settings():

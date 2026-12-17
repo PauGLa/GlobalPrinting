@@ -195,7 +195,7 @@
       <table class="set"><thead><tr><th>Nombre</th><th>Tipo</th><th>Tecnología</th><th>Precio</th><th>Color</th><th>Código Formlabs</th><th>Por defecto</th><th></th></tr></thead><tbody id="s-materials"></tbody></table>
       <button class="ghost" id="s-add-mat" style="margin-top:8px">＋ Añadir material</button></div>
     <div class="card"><h3>Impresoras</h3><div class="sub">"Nombres en el slicer" sirve para reconocer la impresora en los archivos (separados por comas). Volumen en mm.</div>
-      <table class="set"><thead><tr><th>Código</th><th>Nombre</th><th>Tecnología</th><th>Conexión</th><th>IP</th><th>Ancho</th><th>Fondo</th><th>Alto</th><th>Nombres en el slicer</th><th>Potencia (W)</th><th></th></tr></thead><tbody id="s-printers"></tbody></table>
+      <table class="set"><thead><tr><th>Código</th><th>Nombre</th><th>Tecnología</th><th>Conexión</th><th>IP</th><th>Ancho</th><th>Fondo</th><th>Alto</th><th>Nombres en el slicer</th><th>Tipo PreForm</th><th>Potencia (W)</th><th></th></tr></thead><tbody id="s-printers"></tbody></table>
       <button class="ghost" id="s-add-prn" style="margin-top:8px">＋ Añadir impresora</button></div>
     <div class="savebar"><span class="muted" id="s-status"></span><button class="ghost" id="s-reset">Descartar cambios</button><button class="primary" id="s-save">Guardar ajustes</button></div>
   </section>
@@ -248,6 +248,7 @@
     </div>
     <div class="field" id="d-failure-box" hidden><label>Motivo del fallo</label><input id="d-failure_reason" placeholder="Failed half-way, base unlocked…"></div>
     <div class="field"><label>Observaciones</label><textarea id="d-notes" rows="2"></textarea></div>
+    <div class="field" id="d-prep-box" hidden><label>Laminado y envío</label><div id="d-prep" class="muted"></div></div>
     <div class="field" id="d-link-box" hidden><label>Pieza en el Drive</label><div id="d-link" class="muted">Buscando…</div></div>
     <div class="muted" style="font-size:12px" id="d-cost"></div>
     <div class="field"><label>Historial</label><div class="history" id="d-history"></div></div>
@@ -513,6 +514,7 @@ async function openJob(id) {
   $("#d-cost").textContent = `Material ${fmtEur(c.material)} · amortización ${fmtEur(c.amortization)} · mano de obra ${fmtEur(c.labor)} · energía ${fmtEur(c.energy)} = ${fmtEur(c.total)}`;
   $("#d-file").href = `/api/jobs/${id}/file`;
   $("#d-link-box").hidden = j.file_type !== "excel";
+  renderPrep(j);
   if (j.file_type === "excel") loadLinked(id);
   const ev = await (await fetch(`/api/jobs/${id}/events`)).json();
   $("#d-history").innerHTML = ev.map(e => evHtml(e, false)).join("") || `<div class="muted">Sin historial</div>`;
@@ -527,6 +529,44 @@ $("#d-save").onclick = async () => {
   $("#dlg").close(); await loadMeta(); loadJobs(); if (VIEW === "registro") loadFeed();
 };
 $("#d-close").onclick = () => $("#dlg").close();
+const PREPARABLE = ["stl", "obj", "3mf", "step", "stp"];
+function renderPrep(j) {
+  const p = META.printers.find(x => x.id === j.printer_id) || {};
+  const st = j.prepare_state;
+  const box = $("#d-prep-box"), el = $("#d-prep");
+  box.hidden = !(st || (p.connector === "formlabs" && PREPARABLE.includes(j.file_type)));
+  if (box.hidden) return;
+  let h = "";
+  if (!st) h = `<div>Sin laminar todavía.</div>`;
+  else if (st.state === "en curso") h = `<div>⏳ Laminando con PreForm: ${esc(st.step || "")}…</div>`;
+  else if (st.state === "error") h = `<div style="color:#f87171">⚠ No se ha podido laminar: ${esc(st.error)}</div>`;
+  else if (st.state === "listo") {
+    const r = st.report || {}, s2 = r.settings || {};
+    h = `<div>✓ Laminado con PreForm: <b>${fmtN(r.volume_ml, "ml")}</b> · ${fmtTime(r.time_s)} · ${r.layers ?? "—"} capas · capa ${s2.layer_thickness_mm} mm · ${esc(s2.label || s2.material_code || "")}</div>`;
+    if ((r.problems || []).length) h += `<div style="color:#fbbf24">⚠ ${esc(r.problems.join(" · "))}</div>`;
+    if (r.form) h += `<div style="font-size:12px">Archivo listo: ${esc(r.form.split(/[\\/]/).pop())}</div>`;
+    const d = st.printer;
+    if (d) h += `<div style="margin-top:6px">${d.online ? "🟢" : "🔴"} ${esc(d.text)}${(d.warnings || []).length ? `<div style="color:#fbbf24">⚠ ${esc(d.warnings.join(" · "))}</div>` : ""}</div>`;
+  }
+  h += `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">`;
+  if (p.connector === "formlabs" && PREPARABLE.includes(j.file_type) && st?.state !== "en curso") h += `<button class="ghost" id="d-prep-go">${st ? "Laminar de nuevo" : "Laminar con PreForm"}</button>`;
+  if (p.connector && p.connector !== "ninguno") h += `<button class="ghost" id="d-prep-check">Comprobar impresora</button>`;
+  h += `<button disabled title="En modo prueba: todavía no se envía nada a las impresoras">Enviar a imprimir (desactivado)</button></div><div id="d-prep-chk" style="margin-top:6px"></div>`;
+  el.innerHTML = h;
+  if (st?.state === "en curso") setTimeout(async () => { if (JOB?.id !== j.id || !$("#dlg").open) return;
+    const nj = await (await fetch(`/api/jobs/${j.id}`)).json(); JOB = {...JOB, ...nj, status: JOB.status}; renderPrep(nj);
+    if (nj.prepare_state?.state !== "en curso") { openJob(j.id); loadJobs(); } }, 2000);
+}
+$("#d-prep").onclick = async e => {
+  if (e.target.id === "d-prep-go") {
+    const r = await fetch(`/api/jobs/${JOB.id}/prepare`, {method:"POST", headers:userHeaders()}); const d = await r.json();
+    if (!r.ok) { alert(d.detail); return; } renderPrep(d); loadJobs();
+  } else if (e.target.id === "d-prep-check") {
+    $("#d-prep-chk").textContent = "Comprobando…";
+    const d = await (await fetch(`/api/printers/${JOB.printer_id}/status`)).json();
+    $("#d-prep-chk").innerHTML = `${d.online ? "🟢" : d.online === false ? "🔴" : "⚪"} ${esc(d.text)}` + ((d.warnings || []).length ? `<div style="color:#fbbf24">⚠ ${esc(d.warnings.join(" · "))}</div>` : "");
+  }
+};
 async function loadLinked(id, tries = 0) {
   const box = $("#d-link"); if (!tries) box.textContent = "Buscando en el Drive…";
   await fetch(`/api/jobs/${id}/preview`);  // vincula sola si es seguro
@@ -598,7 +638,7 @@ function renderSettings() {
     <td>${inp("id", i, p.id, 'style="width:80px"')}</td><td>${inp("name", i, p.name)}</td><td>${sel("technology", i, p.technology, TECH)}</td>
     <td>${sel("connector", i, p.connector || "ninguno", CONN)}</td><td>${inp("host", i, p.host, 'placeholder="192.168.0.x" style="width:120px"')}</td>
     ${[0,1,2].map(n => `<td>${inp("bed" + n, i, (p.bed || [])[n], 'type="number" min="0" style="width:70px"')}</td>`).join("")}
-    <td>${inp("match", i, (p.match || []).join(", "))}</td><td>${inp("power_w", i, p.power_w, 'type="number" min="0" style="width:80px"')}</td>
+    <td>${inp("match", i, (p.match || []).join(", "))}</td><td>${inp("machine_type", i, p.machine_type, 'placeholder="solo Form" style="width:100px"')}</td><td>${inp("power_w", i, p.power_w, 'type="number" min="0" style="width:80px"')}</td>
     <td class="del"><button class="ghost" data-del="printers" data-i="${i}" title="Quitar">✕</button></td></tr>`).join("");
 }
 function bindSet(tbody, list) {

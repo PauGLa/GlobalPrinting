@@ -38,11 +38,11 @@ materials:
   - {name: TPU, technology: fdm, type: TPU, price: 96.79, density: 1.21}
   - {name: Grey, technology: resin, type: Grey, price: 163.35}
   - {name: Black, technology: resin, type: Black, price: 163.35}
-  - {name: Black V5, technology: resin, type: Black V5, price: 163.35}   # como Grey/Black (decidido 17/12/2026)
-  - {name: Grey V5, technology: resin, type: Grey V5, price: 163.35}
+  - {name: Black V5, technology: resin, type: Black V5, price: 163.35, formlabs_code: FLGPBK05}   # como Grey/Black (decidido 17/12/2026)
+  - {name: Grey V5, technology: resin, type: Grey V5, price: 163.35, formlabs_code: FLGPGR05}
   - {name: White, technology: resin, type: White, price: 163.35}
   - {name: Clear, technology: resin, type: Clear, price: 211.75}
-  - {name: Clear V5, technology: resin, type: Clear V5, price: 180.29}
+  - {name: Clear V5, technology: resin, type: Clear V5, price: 180.29, formlabs_code: FLGPCL05}
   - {name: Draft V2, technology: resin, type: Draft, price: 163.35}
   - {name: Grey Pro, technology: resin, type: Grey Pro, price: 211.75}
   - {name: Tough 1500, technology: resin, type: Tough 1500, price: 211.75}
@@ -64,10 +64,10 @@ printers:
   - {id: giga, name: OrangeStorm Giga, technology: fdm, match: [OrangeStorm Giga], connector: moonraker, host: 192.168.X.X, bed: [800, 800, 1000], power_w: 1000, eur_per_h: 0}
   - {id: k1max, name: K1 Max, technology: fdm, match: [K1 Max], connector: moonraker, host: 192.168.X.X, bed: [300, 300, 300], power_w: 350, eur_per_h: 0}
   - {id: x1, name: Sidewinder X1, technology: fdm, match: [Sidewinder X1, Artillery], connector: usb_export, bed: [300, 300, 400], power_w: 300, eur_per_h: 0}
-  - {id: form4l, name: Form 4L, technology: resin, match: [Form 4L], connector: formlabs, host: 192.168.X.X, bed: [353, 196, 350], power_w: 250, eur_per_h: 0}
-  - {id: form3, name: Form 3, technology: resin, match: [Form 3], connector: formlabs, host: 192.168.X.X, bed: [145, 145, 185], power_w: 65, eur_per_h: 0}
-  - {id: form2, name: Form 2, technology: resin, match: [Form 2], connector: formlabs, host: 192.168.X.X, bed: [145, 145, 175], power_w: 65, eur_per_h: 0}
+  - {id: form4l, name: Form 4L, technology: resin, match: [Form 4L], connector: formlabs, host: 192.168.X.X, machine_type: FRML-4-0, bed: [353, 196, 350], power_w: 250, eur_per_h: 0}
+  - {id: form3, name: Form 3B+, technology: resin, match: [Form 3B+, Form 3], connector: formlabs, host: 192.168.X.X, bed: [145, 145, 185], power_w: 65, eur_per_h: 0}
+  - {id: form2, name: Form 2, technology: resin, match: [Form 2], connector: formlabs, host: 192.168.X.X, machine_type: FORM-2-0, bed: [145, 145, 175], power_w: 65, eur_per_h: 0}
 
 formlabs:
-  local_api: http://localhost:44388   # PreForm Server en el PC donde corre PrintFlow
+  local_api: http://127.0.0.1:44388   # PreForm Server en el PC donde corre PrintFlow
   enabled: false                      # true cuando PreForm Server esté instalado

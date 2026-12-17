@@ -346,3 +346,80 @@ def test_settings(cfg):
     from printflow.config import load_config
     with TestClient(create_app(load_config(cfg.path), start_watcher=False)) as c:
         assert c.get("/api/settings").json()["pricing"]["labor_eur_h"] == 70
+
+
+def _fake_preform(calls):
+    """PreForm Server de mentira con las respuestas reales vistas en la oficina (17/12/2026)."""
+    import json as _json
+
+    import httpx
+
+    def handler(req: httpx.Request):
+        path, body = req.url.path, _json.loads(req.content or b"{}")
+        calls.append((req.method, path, body))
+        if "/print/" in path:
+            raise AssertionError("¡No se debe imprimir nunca en las pruebas!")
+        if path == "/":
+            return httpx.Response(200, json={"version": "3.66.0.679"})
+        if path == "/list-materials/":
+            st = lambda code, lt: {"label": f"{lt}", "scene_settings": {"machine_type": "FRML-4-0", "material_code": code,
+                                                                          "layer_thickness_mm": lt, "print_setting": "DEFAULT"}}
+            return httpx.Response(200, json={"printer_types": [{"label": "Form 4L", "materials": [
+                {"label": "Grey V5", "material_settings": [st("FLGPGR05", "0.05"), st("FLGPGR05", "0.1"), st("FLGPGR05", "0.15")]},
+                {"label": "Black V5", "material_settings": [st("FLGPBK05", "0.1")]}]}]})
+        if path == "/scene/" and req.method == "POST":
+            return httpx.Response(200, json={"id": "sc1", "scene_settings": body})
+        if path == "/scene/sc1/import-model/":
+            return httpx.Response(200, json={"id": "m1", "name": "pieza", "in_bounds": True})
+        if path == "/scene/sc1/print-validation/":
+            return httpx.Response(200, json={"per_model_results": {"{m1}": {"cups": 0, "has_seamline": False,
+                                                                              "undersupported": False, "unsupported_minima": 0}}})
+        if path == "/scene/sc1/estimate-print-time/":
+            return httpx.Response(200, json={"preprint_time_s": 0, "printing_time_s": 4504, "total_print_time_s": 4504})
+        if path == "/scene/sc1/" and req.method == "GET":
+            return httpx.Response(200, json={"id": "sc1", "layer_count": 341, "models": [{"in_bounds": True}],
+                                             "material_usage": {"volume_ml": 5.25, "unsupported_volume_ml": 4.05}})
+        if path == "/devices/":
+            return httpx.Response(200, json={"count": 1, "devices": [
+                {"id": "Form4L-FuturisticHawk", "product_name": "Form 4L", "status": "Not ready", "is_connected": True,
+                 "connection_type": "WIFI", "ip_address": "192.168.0.29", "is_remote_print_enabled": True,
+                 "ready_to_print_now": False, "tank_material_code": "FLGPBK05", "firmware_version": "1.17.1"}]})
+        return httpx.Response(200)  # auto-orient, auto-support, auto-layout, save-form, discover, delete
+    return handler
+
+
+def test_stl_to_form4l_dry_run(cfg, monkeypatch):
+    import struct
+    import time
+
+    import httpx
+    calls = []
+    real = httpx.Client
+    monkeypatch.setattr("printflow.integrations.formlabs.httpx.Client",
+                        lambda base_url, timeout: real(base_url=base_url, transport=httpx.MockTransport(_fake_preform(calls))))
+    cfg.formlabs["enabled"] = True
+    next(p for p in cfg.printers if p["id"] == "form4l")["host"] = "192.168.0.29"
+    tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0)
+    stl = b"\0" * 80 + struct.pack("<I", 1) + tri
+    with TestClient(create_app(cfg, start_watcher=False)) as c:
+        up = _upload(c, "pieza.stl", stl).json()
+        job = c.post(f"/api/uploads/{up['token']}/confirm", json={
+            "project": "KEYA", "printer_id": "form4l", "material": "Grey V5", "quality": "estandar", "supports": "normales"}).json()["job"]
+        for _ in range(50):
+            j = c.get(f"/api/jobs/{job['id']}").json()
+            if j["prepare_state"]["state"] != "en curso":
+                break
+            time.sleep(0.1)
+        assert j["prepare_state"]["state"] == "listo", j["prepare_state"]
+        assert j["volume_ml"] == 5.25 and j["est_time_s"] == 4504 and j["layers"] == 341 and j["layer_height_mm"] == 0.1
+        assert j["status"] == "pendiente" and j["slicer"] == "PreForm 3.66.0.679" and j["prepared_path"].endswith(".form")
+        assert round(j["cost_material"], 2) == round(5.25 / 1000 * 163.35, 2)
+        dev = j["prepare_state"]["printer"]
+        assert dev["online"] and any("Black V5" in w for w in dev["warnings"]) and any("no está lista" in w for w in dev["warnings"])
+        scene = next(b for m, p, b in calls if p == "/scene/")
+        assert scene == {"machine_type": "FRML-4-0", "material_code": "FLGPGR05", "layer_thickness_mm": 0.1, "print_setting": "DEFAULT"}
+        assert [p for _, p, _ in calls if "auto-" in p] == ["/scene/sc1/auto-orient/", "/scene/sc1/auto-support/", "/scene/sc1/auto-layout/"]
+        assert not any("/print/" in p for _, p, _ in calls)
+        assert c.get("/api/jobs/{}/events".format(job["id"])).json()[0]["action"] == "laminado"
+        st = c.get("/api/printers/form4l/status").json()
+        assert st["online"] and st["status"] == "Not ready"
