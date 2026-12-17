@@ -65,7 +65,7 @@ printers:
   - {id: k1max, name: K1 Max, technology: fdm, match: [K1 Max], connector: moonraker, host: 192.168.X.X, bed: [300, 300, 300], power_w: 350, eur_per_h: 0}
   - {id: x1, name: Sidewinder X1, technology: fdm, match: [Sidewinder X1, Artillery], connector: usb_export, bed: [300, 300, 400], power_w: 300, eur_per_h: 0}
   - {id: form4l, name: Form 4L, technology: resin, match: [Form 4L], connector: formlabs, host: 192.168.X.X, machine_type: FRML-4-0, bed: [353, 196, 350], power_w: 250, eur_per_h: 0}
-  - {id: form3, name: Form 3B+, technology: resin, match: [Form 3B+, Form 3], connector: formlabs, host: 192.168.X.X, bed: [145, 145, 185], power_w: 65, eur_per_h: 0}
+  - {id: form3, name: Form 3B+, technology: resin, match: [Form 3B+, Form 3], connector: formlabs, host: 192.168.X.X, machine_type: FRMB-3-1, bed: [145, 145, 185], power_w: 65, eur_per_h: 0}
   - {id: form2, name: Form 2, technology: resin, match: [Form 2], connector: formlabs, host: 192.168.X.X, machine_type: FORM-2-0, bed: [145, 145, 175], power_w: 65, eur_per_h: 0}
 
 formlabs:
