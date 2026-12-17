@@ -88,6 +88,13 @@ def import_workbook(cfg: Config, db: DB, path, who: str = "Excel") -> dict:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    try:
+        return _import(cfg, db, wb, who)
+    finally:
+        wb.close()  # en Windows, si no se cierra, el archivo queda bloqueado
+
+
+def _import(cfg: Config, db: DB, wb, who: str) -> dict:
     stats = {"importadas": 0, "ya_estaban": 0, "por_hoja": {}}
     for sheet in wb.sheetnames:
         ws = wb[sheet]

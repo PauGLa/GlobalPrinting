@@ -132,6 +132,11 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
 
     incoming = cfg.data_dir / "incoming"
     incoming.mkdir(parents=True, exist_ok=True)
+    for old in incoming.glob("import-*.xlsx"):  # restos de importaciones anteriores
+        try:
+            old.unlink()
+        except OSError:
+            pass
 
     def _incoming_file(token: str) -> Path:
         if not re.fullmatch(r"[0-9a-f]{32}", token):
@@ -287,7 +292,10 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         except Exception as e:
             raise HTTPException(400, f"No se ha podido leer el Excel: {e}")
         finally:
-            tmp.unlink(missing_ok=True)
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                log.warning("No se pudo borrar %s", tmp)
 
     @app.get("/api/jobs/{job_id}/events")
     def job_events(job_id: int):
