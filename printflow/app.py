@@ -1,27 +1,75 @@
 """Web local de PrintFlow (FastAPI). Arranque: python -m printflow"""
 from __future__ import annotations
 
+import base64
 import csv
 import io
 import logging
+import re
 import shutil
-import tempfile
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Request
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .config import Config, load_config
-from .db import DB, PRIORITIES, STATUSES
+from .db import DB, MESH_TYPES, PRIORITIES, QUALITIES, STATUSES, SUPPORTS
 from .ingest import Ingestor
 from .parsers import supported_extensions
 
 log = logging.getLogger("printflow")
 STATIC = Path(__file__).parent / "static"
+
+
+INSTALLER_PS1 = r"""
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path $env:LOCALAPPDATA 'PrintFlow'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$ico = Join-Path $dir 'printflow.ico'
+Invoke-WebRequest -UseBasicParsing '{URL}/icon.ico' -OutFile $ico
+$edge = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe' -ErrorAction SilentlyContinue).'(default)'
+if (-not $edge) { $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe' }
+$ws = New-Object -ComObject WScript.Shell
+$lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'PrintFlow.lnk'))
+$lnk.TargetPath = $edge
+$lnk.Arguments = '--app={URL}'
+$lnk.IconLocation = $ico
+$lnk.Description = 'PrintFlow'
+$lnk.Save()
+Write-Host 'Listo: tienes PrintFlow en el escritorio.'
+"""
+
+
+def installer_bat(url: str) -> str:
+    """.bat que ejecuta el script de PowerShell codificado (evita problemas de comillas y de política)."""
+    ps = INSTALLER_PS1.replace("{URL}", url)
+    enc = base64.b64encode(ps.encode("utf-16-le")).decode()
+    return ("@echo off\r\nrem Crea el acceso directo de PrintFlow en el escritorio. Servidor: " + url +
+            "\r\npowershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand " + enc + "\r\npause\r\n")
+
+
+FIELD_LABELS = {"project": "proyecto", "printer_id": "impresora", "material": "material",
+                "quality": "tipo de pieza", "supports": "soportes"}
+
+
+class UploadConfirm(BaseModel):
+    project: str = ""
+    printer_id: str = ""
+    material: str = ""
+    notes: str = ""
+    priority: str = "Mitja"
+    due_at: str = ""
+    quality: str | None = None
+    supports: str | None = None
+    created_by: str = ""
+    source_path: str = ""
+    allow_duplicate: bool = False
 
 
 class JobPatch(BaseModel):
@@ -72,32 +120,76 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
             "printers": [{k: p.get(k) for k in ("id", "name", "technology", "connector")} for p in cfg.printers],
             "materials": cfg.materials, "statuses": STATUSES, "priorities": PRIORITIES,
             "projects": db.distinct("project"), "extensions": supported_extensions(),
+            "qualities": QUALITIES, "supports": SUPPORTS, "mesh_types": MESH_TYPES,
         }
 
-    @app.post("/api/jobs")
-    async def upload(files: list[UploadFile] = File(...), project: str = Form(""), priority: str = Form("Mitja"),
-                     tags: str = Form(""), due_at: str = Form(""), created_by: str = Form(""),
-                     source_path: str = Form(""), allow_duplicate: bool = Form(False)):
-        results = []
-        for up in files:
-            name = Path(up.filename or "archivo").name
-            if not name.lower().endswith(tuple(supported_extensions())):
-                results.append({"file_name": name, "error": "Formato no soportado"})
-                continue
-            with tempfile.TemporaryDirectory() as tmp:
-                tmp_path = Path(tmp) / name
-                with tmp_path.open("wb") as f:
-                    shutil.copyfileobj(up.file, f)
-                try:
-                    r = ingestor.ingest(tmp_path, original_name=name, project=project or None,
-                                        priority=priority, tags=tags, due_at=due_at or None,
-                                        created_by=created_by or None, source_path=source_path or None,
-                                        allow_duplicate=allow_duplicate)
-                    results.append({"file_name": name, **r})
-                except Exception as e:
-                    log.exception("Error importando %s", name)
-                    results.append({"file_name": name, "error": str(e)})
-        return {"results": results}
+    incoming = cfg.data_dir / "incoming"
+    incoming.mkdir(parents=True, exist_ok=True)
+
+    def _incoming_file(token: str) -> Path:
+        if not re.fullmatch(r"[0-9a-f]{32}", token):
+            raise HTTPException(400, "Subida no válida")
+        folder = incoming / token
+        files = list(folder.iterdir()) if folder.is_dir() else []
+        if not files:
+            raise HTTPException(404, "La subida ha caducado, vuelve a soltar el archivo")
+        return files[0]
+
+    @app.post("/api/uploads")
+    async def upload(file: UploadFile = File(...)):
+        """Paso 1: se sube el archivo y se devuelve lo que se ha detectado para precargar el formulario."""
+        name = Path(file.filename or "archivo").name
+        if not name.lower().endswith(tuple(supported_extensions())):
+            raise HTTPException(400, f"Formato no soportado. Admitidos: {' '.join(supported_extensions())}")
+        token = uuid.uuid4().hex
+        (incoming / token).mkdir()
+        dest = incoming / token / name
+        with dest.open("wb") as f:
+            shutil.copyfileobj(file.file, f)
+        try:
+            info = ingestor.inspect(dest, name)
+        except Exception as e:
+            shutil.rmtree(incoming / token, ignore_errors=True)
+            raise HTTPException(400, f"No se ha podido leer el archivo: {e}")
+        return {"token": token, **info}
+
+    @app.post("/api/uploads/{token}/confirm")
+    def confirm(token: str, data: UploadConfirm):
+        """Paso 2: con impresora, material y proyecto obligatorios (y requisitos si es una pieza sin laminar)."""
+        path = _incoming_file(token)
+        missing = [k for k in ("project", "printer_id", "material") if not getattr(data, k)]
+        is_mesh = path.suffix.lower().lstrip(".") in MESH_TYPES
+        if is_mesh:
+            missing += [k for k in ("quality", "supports") if not getattr(data, k)]
+        if missing:
+            raise HTTPException(400, "Faltan datos: " + ", ".join(FIELD_LABELS[k] for k in missing))
+        printer, material = cfg.printer(data.printer_id), cfg.material(data.material)
+        if not printer or not material:
+            raise HTTPException(400, "Impresora o material desconocidos")
+        if printer.get("technology") != material.get("technology"):
+            raise HTTPException(400, f"{material['name']} no se puede usar en {printer['name']}")
+        if is_mesh and (data.quality not in QUALITIES or data.supports not in SUPPORTS):
+            raise HTTPException(400, "Tipo de pieza o soportes no válidos")
+        if data.priority not in PRIORITIES:
+            raise HTTPException(400, "Prioridad no válida")
+        r = ingestor.ingest(path, original_name=path.name, project=data.project.strip(),
+                            priority=data.priority, due_at=data.due_at or None, notes=data.notes or None,
+                            created_by=data.created_by or None, source_path=data.source_path or None,
+                            printer_id=data.printer_id, material=data.material,
+                            quality=data.quality, supports=data.supports,
+                            allow_duplicate=data.allow_duplicate)
+        if r["duplicate"] and not data.allow_duplicate:
+            return {"duplicate": True, "job": r["job"]}
+        shutil.rmtree(path.parent, ignore_errors=True)
+        return r
+
+    @app.delete("/api/uploads/{token}")
+    def cancel(token: str):
+        try:
+            shutil.rmtree(_incoming_file(token).parent, ignore_errors=True)
+        except HTTPException:
+            pass
+        return {"ok": True}
 
     @app.get("/api/jobs")
     def list_jobs(status: str = "", printer_id: str = "", material: str = "", project: str = "",
@@ -186,6 +278,14 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         data = "\ufeff" + buf.getvalue()  # BOM para que Excel abra bien los acentos
         return StreamingResponse(iter([data]), media_type="text/csv",
                                  headers={"Content-Disposition": "attachment; filename=printflow.csv"})
+
+    @app.get("/instalar-printflow.bat")
+    def installer(request: Request):
+        """Script para los compañeros: crea un acceso directo 'PrintFlow' en el escritorio que abre
+        la app en su propia ventana (Edge en modo aplicación). No instala nada más."""
+        base = str(request.base_url).rstrip("/")
+        return Response(installer_bat(base), media_type="application/octet-stream",
+                        headers={"Content-Disposition": "attachment; filename=instalar-printflow.bat"})
 
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
     return app

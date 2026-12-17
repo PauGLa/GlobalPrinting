@@ -3,248 +3,347 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07090d">
 <title>PrintFlow</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
 <style>
-  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de; --accent:#e8590c;
-          --ok:#2b8a3e; --warn:#b7791f; --bad:#c92a2a; --run:#1c7ed6; }
+  :root {
+    --bg:#07090d; --panel:#0e131b; --panel2:#141b26; --line:#1f2836; --ink:#e6edf7; --muted:#8392a7;
+    --blue:#2f80ff; --blue2:#5b9bff; --blue-soft:#13233d;
+    --ok:#37c47a; --warn:#f0b43c; --bad:#ff5d5d;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
-  header { display:flex; align-items:center; gap:16px; padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
-  header h1 { font-size:18px; margin:0; } header h1 span { color:var(--accent); }
-  header .who { margin-left:auto; color:var(--muted); }
-  header input { width:140px; }
-  main { padding:16px 20px; display:grid; gap:16px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
-  #drop { border:2px dashed var(--line); border-radius:10px; padding:22px; text-align:center; color:var(--muted); cursor:pointer; transition:.15s; }
-  #drop.over { border-color:var(--accent); background:#fff4ec; color:var(--ink); }
-  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:end; }
-  label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
-  input, select, textarea, button { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); }
-  button { cursor:pointer; } button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
-  table { width:100%; border-collapse:collapse; }
-  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
-  th { font-size:12px; color:var(--muted); font-weight:600; cursor:pointer; user-select:none; white-space:nowrap; }
-  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
-  tr.job:hover { background:#fafaf7; cursor:pointer; }
-  img.thumb { width:44px; height:44px; object-fit:contain; background:#f0f0ec; border-radius:6px; display:block; }
-  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#eee; }
-  .st-pendiente{background:#fff3bf} .st-laminando,.st-en_cola{background:#e7f5ff} .st-imprimiendo{background:#d0ebff;color:var(--run)}
-  .st-hecho{background:#d3f9d8;color:var(--ok)} .st-fallido{background:#ffe3e3;color:var(--bad)}
-  .warn { color:var(--warn); } .muted { color:var(--muted); } .small { font-size:12px; }
-  #log div { padding:3px 0; } #log .err { color:var(--bad); } #log .dup { color:var(--warn); }
-  dialog { border:none; border-radius:12px; padding:0; width:min(720px,95vw); }
-  dialog .body { padding:18px; display:grid; gap:12px; }
-  dialog .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
-  dialog .facts { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; background:#fafaf7; padding:10px; border-radius:8px; }
-  dialog .facts b { display:block; font-size:15px; }
-  dialog .actions { display:flex; gap:8px; justify-content:flex-end; padding:12px 18px; border-top:1px solid var(--line); }
-  .swatch { display:inline-block; width:10px; height:10px; border-radius:50%; border:1px solid #0002; margin-right:4px; vertical-align:middle; }
+  html, body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif; }
+  button, input, select, textarea { font:inherit; color:inherit; }
+  input, select, textarea { width:100%; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:9px 10px; outline:none; }
+  input:focus, select:focus, textarea:focus { border-color:var(--blue); }
+  select option { background:var(--panel2); }
+  button { cursor:pointer; border:1px solid var(--line); background:var(--panel2); border-radius:8px; padding:9px 14px; }
+  button:hover { border-color:var(--blue); }
+  button.primary { background:var(--blue); border-color:var(--blue); color:#fff; font-weight:600; }
+  button.primary:disabled { background:#1d2a40; border-color:#1d2a40; color:#5d6b80; cursor:not-allowed; }
+  button.ghost { background:transparent; border-color:transparent; color:var(--muted); }
+  button.danger { color:var(--bad); }
+
+  header { display:flex; align-items:center; gap:14px; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:5; }
+  header img { width:30px; height:30px; }
+  header h1 { margin:0; font-size:18px; letter-spacing:.3px; }
+  header h1 span { color:var(--blue2); }
+  header .spacer { flex:1; }
+  header .who { width:160px; }
+
+  main { max-width:1200px; margin:0 auto; padding:20px 24px 60px; }
+  .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+  .tabs { display:flex; gap:4px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:4px; }
+  .tabs button { border:none; background:transparent; color:var(--muted); padding:7px 12px; border-radius:7px; }
+  .tabs button.on { background:var(--blue-soft); color:var(--ink); }
+  .tabs b { color:var(--blue2); margin-left:4px; font-weight:600; }
+  .toolbar .search { width:240px; }
+  .toolbar select { width:180px; }
+  .toolbar .right { margin-left:auto; display:flex; gap:8px; }
+
+  .list { display:grid; gap:8px; }
+  .job { display:grid; grid-template-columns:56px 1fr 190px 120px 100px 120px; gap:14px; align-items:center;
+         background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 14px; cursor:pointer; }
+  .job:hover { border-color:#2b3a52; }
+  .thumb { width:56px; height:56px; border-radius:9px; background:var(--panel2); object-fit:contain; display:block; }
+  .name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sub { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .cost { font-weight:600; }
+  .pill { display:inline-block; padding:3px 10px; border-radius:20px; font-size:12px; font-weight:600; background:var(--panel2); color:var(--muted); justify-self:end; }
+  .st-pendiente { color:var(--warn); background:#2b2412; } .st-imprimiendo,.st-en_cola,.st-laminando { color:var(--blue2); background:var(--blue-soft); }
+  .st-hecho { color:var(--ok); background:#10291c; } .st-fallido { color:var(--bad); background:#2e1416; }
+  .warn { color:var(--warn); }
+  .empty { text-align:center; color:var(--muted); padding:60px 0; border:1px dashed var(--line); border-radius:12px; }
+
+  #dropzone { position:fixed; inset:0; background:rgba(7,9,13,.85); border:3px dashed var(--blue); display:none; align-items:center; justify-content:center; z-index:50; font-size:22px; color:var(--blue2); }
+  #dropzone.on { display:flex; }
+
+  dialog { border:1px solid var(--line); border-radius:14px; padding:0; width:min(620px,95vw); background:var(--panel); color:var(--ink); }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  .dlg-head { padding:18px 20px 6px; display:flex; gap:12px; align-items:center; }
+  .dlg-head h2 { margin:0; font-size:17px; }
+  .dlg-body { padding:8px 20px 16px; display:grid; gap:14px; }
+  .dlg-foot { padding:14px 20px; border-top:1px solid var(--line); display:flex; gap:8px; justify-content:flex-end; align-items:center; }
+  .dlg-foot .hint { margin-right:auto; color:var(--muted); font-size:12px; }
+  .detected { background:var(--blue-soft); border:1px solid #1f3a66; border-radius:10px; padding:10px 12px; font-size:13px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .field label { display:block; font-size:12px; color:var(--muted); margin-bottom:5px; }
+  .field label .req { color:var(--blue2); }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chips button { padding:7px 12px; border-radius:20px; }
+  .chips button.on { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .facts { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+  .fact { background:var(--panel2); border-radius:9px; padding:8px 10px; }
+  .fact span { display:block; color:var(--muted); font-size:11px; }
+  .fact b { font-size:14px; }
+  .alert { background:#2b2412; color:var(--warn); border-radius:9px; padding:9px 12px; font-size:13px; }
+  .error { background:#2e1416; color:var(--bad); border-radius:9px; padding:9px 12px; font-size:13px; }
+  .muted { color:var(--muted); }
+  a { color:var(--blue2); }
+  @media (max-width:860px) { .job { grid-template-columns:48px 1fr 90px; } .job .hide-s { display:none; } }
 </style>
 </head>
 <body>
 <header>
+  <img src="/icon-192.png" alt="">
   <h1>Print<span>Flow</span></h1>
-  <span class="muted small" id="summary"></span>
-  <label class="who">Tu nombre <input id="who" placeholder="Nombre"></label>
+  <div class="spacer"></div>
+  <button class="ghost" id="btn-install" title="Crea un acceso directo en el escritorio">Instalar en mi PC</button>
+  <button class="ghost" id="btn-export">Exportar CSV</button>
+  <input class="who" id="who" placeholder="Tu nombre">
+  <button class="primary" id="btn-upload">＋ Subir archivo</button>
+  <input type="file" id="file" multiple hidden>
 </header>
-<main>
-  <section class="card">
-    <div id="drop">Suelta aquí los archivos del slicer (<span id="exts"></span>) o haz clic para elegirlos
-      <input type="file" id="file" multiple hidden></div>
-    <div class="row" style="margin-top:10px">
-      <label>Proyecto <input id="up-project" list="projects" placeholder="Se deduce de la ruta si la pones"></label>
-      <label>Ruta en el Drive (opcional) <input id="up-route" size="40" placeholder="G:\Unitats compartides\LCD Projects\..."></label>
-      <label>Prioridad <select id="up-priority"></select></label>
-      <label>Entrega deseada <input type="date" id="up-due"></label>
-      <label>Etiquetas <input id="up-tags" placeholder="separadas por comas"></label>
-    </div>
-    <div id="log" class="small" style="margin-top:8px"></div>
-  </section>
 
-  <section class="card">
-    <div class="row" style="margin-bottom:10px">
-      <label>Buscar <input id="f-q" placeholder="nombre, proyecto, etiqueta…"></label>
-      <label>Estado <select id="f-status"><option value="">Todos</option></select></label>
-      <label>Impresora <select id="f-printer_id"><option value="">Todas</option></select></label>
-      <label>Material <select id="f-material"><option value="">Todos</option></select></label>
-      <label>Proyecto <select id="f-project"><option value="">Todos</option></select></label>
-      <label>Prioridad <select id="f-priority"><option value="">Todas</option></select></label>
-      <span style="margin-left:auto"></span>
-      <button id="export">Exportar CSV</button>
-    </div>
-    <table>
-      <thead><tr>
-        <th></th><th data-s="id">Nº</th><th data-s="name">Nombre</th><th data-s="project">Proyecto</th>
-        <th data-s="printer_id">Impresora</th><th data-s="material">Material</th>
-        <th data-s="filament_g" class="num">g / ml</th><th data-s="est_time_s" class="num">Tiempo</th>
-        <th data-s="cost_total" class="num">Coste</th><th data-s="priority">Prioridad</th><th data-s="status">Estado</th>
-      </tr></thead>
-      <tbody id="jobs"></tbody>
-    </table>
-    <p id="empty" class="muted" hidden>No hay trabajos con estos filtros.</p>
-  </section>
+<main>
+  <div class="toolbar">
+    <div class="tabs" id="tabs"></div>
+    <input class="search" id="q" placeholder="Buscar pieza o proyecto">
+    <select id="f-printer"></select>
+  </div>
+  <div class="list" id="list"></div>
 </main>
 
-<datalist id="projects"></datalist>
+<div id="dropzone">Suelta los archivos para subirlos</div>
 
-<dialog id="dlg">
-  <div class="body">
-    <div class="row" style="align-items:center">
-      <img id="d-thumb" class="thumb" style="width:72px;height:72px">
-      <div><b id="d-name"></b><div class="muted small" id="d-sub"></div></div>
-      <a id="d-file" style="margin-left:auto" class="small">Descargar archivo</a>
+<!-- Subida: se pide la información antes de guardar -->
+<dialog id="up">
+  <div class="dlg-head"><h2 id="up-title">Nuevo trabajo</h2><span class="muted" id="up-count"></span></div>
+  <div class="dlg-body">
+    <div class="detected" id="up-detected"></div>
+    <div class="field"><label>Proyecto <span class="req">*</span></label><input id="up-project" list="projects" placeholder="Ej. SUMI LABS - I85"></div>
+    <div class="grid2">
+      <div class="field"><label>Impresora <span class="req">*</span></label><select id="up-printer"></select></div>
+      <div class="field"><label>Material <span class="req">*</span></label><select id="up-material"></select></div>
     </div>
-    <div class="facts" id="d-facts"></div>
-    <div id="d-warn" class="warn small"></div>
-    <div class="grid">
-      <label>Proyecto <input id="d-project" list="projects"></label>
-      <label>Impresora <select id="d-printer_id"></select></label>
-      <label>Material <select id="d-material"></select></label>
-      <label>Estado <select id="d-status"></select></label>
-      <label>Prioridad <select id="d-priority"></select></label>
-      <label>Entrega deseada <input type="date" id="d-due_at"></label>
-      <label>Gramos (FDM) <input type="number" step="0.01" id="d-filament_g"></label>
-      <label>ml (resina) <input type="number" step="0.01" id="d-volume_ml"></label>
-      <label>Mano de obra (h) <input type="number" step="0.25" id="d-labor_h"></label>
-      <label>Etiquetas <input id="d-tags"></label>
-      <label style="grid-column:span 2">Motivo del fallo <input id="d-failure_reason" placeholder="Failed half-way, base unlocked…"></label>
-      <label style="grid-column:span 3">Notas <textarea id="d-notes" rows="2"></textarea></label>
+    <div id="up-mesh" hidden>
+      <div class="field"><label>Tipo de pieza <span class="req">*</span></label><div class="chips" id="up-quality"></div></div>
+      <div class="field" style="margin-top:12px"><label>Soportes <span class="req">*</span></label><div class="chips" id="up-supports"></div></div>
     </div>
-    <div class="small muted" id="d-cost"></div>
+    <div class="grid2">
+      <div class="field"><label>Prioridad</label><div class="chips" id="up-priority"></div></div>
+      <div class="field"><label>Entrega deseada</label><input type="date" id="up-due"></div>
+    </div>
+    <div class="field"><label>Observaciones</label><textarea id="up-notes" rows="2" placeholder="Algo a tener en cuenta: orientación, acabado, cantidad…"></textarea></div>
+    <div id="up-msg"></div>
   </div>
-  <div class="actions">
-    <button id="d-delete" style="margin-right:auto;color:var(--bad)">Borrar</button>
-    <button id="d-close">Cerrar</button>
-    <button id="d-save" class="primary">Guardar</button>
+  <div class="dlg-foot">
+    <span class="hint" id="up-hint"></span>
+    <button class="ghost" id="up-cancel">Cancelar</button>
+    <button class="primary" id="up-ok" disabled>Añadir</button>
   </div>
 </dialog>
 
+<!-- Ficha del trabajo -->
+<dialog id="dlg">
+  <div class="dlg-head"><img id="d-thumb" class="thumb" alt=""><div><h2 id="d-name"></h2><div class="sub" id="d-sub"></div></div></div>
+  <div class="dlg-body">
+    <div class="facts" id="d-facts"></div>
+    <div id="d-warn"></div>
+    <div class="field"><label>Estado</label><div class="chips" id="d-status"></div></div>
+    <div class="grid2">
+      <div class="field"><label>Impresora</label><select id="d-printer_id"></select></div>
+      <div class="field"><label>Material</label><select id="d-material"></select></div>
+      <div class="field"><label>Proyecto</label><input id="d-project" list="projects"></div>
+      <div class="field"><label>Mano de obra (horas)</label><input type="number" step="0.25" min="0" id="d-labor_h"></div>
+    </div>
+    <div class="field" id="d-failure-box" hidden><label>Motivo del fallo</label><input id="d-failure_reason" placeholder="Failed half-way, base unlocked…"></div>
+    <div class="field"><label>Observaciones</label><textarea id="d-notes" rows="2"></textarea></div>
+    <div class="muted" style="font-size:12px" id="d-cost"></div>
+  </div>
+  <div class="dlg-foot">
+    <button class="ghost danger" id="d-delete" style="margin-right:auto">Borrar</button>
+    <a id="d-file" class="muted" style="margin-right:8px">Descargar archivo</a>
+    <button class="ghost" id="d-close">Cerrar</button>
+    <button class="primary" id="d-save">Guardar</button>
+  </div>
+</dialog>
+
+<datalist id="projects"></datalist>
+
 <script>
 const $ = s => document.querySelector(s);
-let META = null, SORT = {key:"id", desc:true}, CURRENT = null;
-const fmtTime = s => { if (s == null) return "—"; s = Math.round(s/60); const d=Math.floor(s/1440), h=Math.floor(s%1440/60), m=s%60;
-  return (d?d+"d ":"") + (h?h+"h ":"") + m+"m"; };
-const fmtEur = v => v == null ? "—" : v.toLocaleString("es-ES",{style:"currency",currency:"EUR"});
-const fmtNum = (v, u) => v == null ? "—" : v.toLocaleString("es-ES",{maximumFractionDigits:1}) + " " + u;
 const esc = s => (s ?? "").toString().replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const printerName = id => (META.printers.find(p => p.id === id) || {}).name || id || "—";
-const STATUS_LABEL = {pendiente:"Pendiente", laminando:"Laminando", en_cola:"En cola", imprimiendo:"Imprimiendo", hecho:"Hecho", fallido:"Fallido"};
+const fmtTime = s => { if (s == null) return "—"; s = Math.round(s/60); const d=Math.floor(s/1440), h=Math.floor(s%1440/60), m=s%60; return (d?d+"d ":"")+(h?h+"h ":"")+m+"m"; };
+const fmtEur = v => v == null ? "—" : v.toLocaleString("es-ES",{style:"currency",currency:"EUR"});
+const fmtN = (v,u) => v == null ? "—" : v.toLocaleString("es-ES",{maximumFractionDigits:1})+" "+u;
+const STATUS = {pendiente:"Pendiente", laminando:"Laminando", en_cola:"En cola", imprimiendo:"Imprimiendo", hecho:"Hecho", fallido:"Fallido"};
+const QUALITY = {rigida:"Rígida", estandar:"Estándar", rapida:"Rápida", flexible:"Flexible"};
+const SUPPORT = {ninguno:"Sin soportes", normales:"Normales", arbol:"En árbol"};
+const PRIO = {Alta:"Alta", Mitja:"Media", Baixa:"Baja"};
+const TABS = [["", "Todos"], ["pendiente","Pendientes"], ["imprimiendo","Imprimiendo"], ["hecho","Hechos"], ["fallido","Fallidos"]];
+let META, JOBS = [], TAB = "", QUEUE = [], CUR = null, JOB = null;
 
-function fillSelect(sel, items, blank) {
-  sel.innerHTML = (blank !== undefined ? `<option value="">${blank}</option>` : "") +
-    items.map(i => typeof i === "string" ? `<option value="${esc(i)}">${esc(STATUS_LABEL[i] || i)}</option>`
-                                         : `<option value="${esc(i.value)}">${esc(i.label)}</option>`).join("");
+const printer = id => META.printers.find(p => p.id === id);
+const pname = id => (printer(id) || {}).name || "Sin impresora";
+
+function chips(el, options, value, onPick) {
+  el.innerHTML = Object.entries(options).map(([k, v]) => `<button type="button" data-v="${k}" class="${k===value?"on":""}">${esc(v)}</button>`).join("");
+  el.onclick = e => { const b = e.target.closest("button"); if (!b) return;
+    el.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); onPick(b.dataset.v); };
 }
+function options(sel, items, placeholder, value) {
+  sel.innerHTML = (placeholder ? `<option value="">${placeholder}</option>` : "") + items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
+  sel.value = value ?? "";
+}
+const materialsFor = tech => META.materials.filter(m => !tech || m.technology === tech).map(m => [m.name, m.name + (m.price == null ? " (sin precio)" : "")]);
 
 async function loadMeta() {
   META = await (await fetch("/api/meta")).json();
-  $("#exts").textContent = META.extensions.join(" ");
-  const printers = META.printers.map(p => ({value:p.id, label:p.name}));
-  const mats = META.materials.map(m => ({value:m.name, label:m.name + (m.price == null ? " (sin precio)" : "")}));
-  fillSelect($("#f-status"), META.statuses, "Todos");
-  fillSelect($("#f-printer_id"), printers, "Todas");
-  fillSelect($("#f-material"), mats, "Todos");
-  fillSelect($("#f-project"), META.projects, "Todos");
-  fillSelect($("#f-priority"), META.priorities, "Todas");
-  fillSelect($("#up-priority"), META.priorities); $("#up-priority").value = "Mitja";
-  fillSelect($("#d-printer_id"), printers, "—");
-  fillSelect($("#d-material"), mats, "—");
-  fillSelect($("#d-status"), META.statuses);
-  fillSelect($("#d-priority"), META.priorities);
+  options($("#f-printer"), META.printers.map(p => [p.id, p.name]), "Todas las impresoras", $("#f-printer").value);
   $("#projects").innerHTML = META.projects.map(p => `<option value="${esc(p)}">`).join("");
+  $("#file").accept = META.extensions.join(",");
 }
 
-function query() {
-  const p = new URLSearchParams();
-  for (const k of ["q","status","printer_id","material","project","priority"]) { const v = $("#f-"+k).value; if (v) p.set(k, v); }
-  p.set("sort", SORT.key); p.set("desc", SORT.desc);
-  return p;
-}
+async function loadJobs() { JOBS = await (await fetch("/api/jobs?limit=2000")).json(); render(); }
 
-async function loadJobs() {
-  const jobs = await (await fetch("/api/jobs?" + query())).json();
-  $("#empty").hidden = jobs.length > 0;
-  $("#jobs").innerHTML = jobs.map(j => {
-    const amount = j.technology === "resin" ? fmtNum(j.volume_ml, "ml") : fmtNum(j.filament_g, "g");
-    const warn = (j.warnings || []).length ? ` <span class="warn" title="${esc(j.warnings.join("\n"))}">⚠</span>` : "";
-    const sw = j.material_color ? `<span class="swatch" style="background:${esc(j.material_color)}"></span>` : "";
-    return `<tr class="job" data-id="${j.id}">
-      <td>${j.thumbnail ? `<img class="thumb" loading="lazy" src="/api/jobs/${j.id}/thumbnail">` : `<div class="thumb"></div>`}</td>
-      <td class="muted">${j.id}</td>
-      <td><b>${esc(j.name)}</b>${warn}<div class="muted small">${esc(j.slicer || "")} · ${esc(j.file_type)}</div></td>
-      <td>${esc(j.project || "—")}</td><td>${esc(printerName(j.printer_id))}</td>
-      <td>${sw}${esc(j.material || j.material_type || "—")}</td>
-      <td class="num">${amount}</td><td class="num">${fmtTime(j.est_time_s)}</td><td class="num">${fmtEur(j.cost_total)}</td>
-      <td>${esc(j.priority)}</td><td><span class="pill st-${j.status}">${STATUS_LABEL[j.status] || j.status}</span></td></tr>`;
+function render() {
+  const q = $("#q").value.toLowerCase(), pf = $("#f-printer").value;
+  const base = JOBS.filter(j => (!pf || j.printer_id === pf) && (!q || `${j.name} ${j.project} ${j.notes}`.toLowerCase().includes(q)));
+  const count = s => base.filter(j => !s || j.status === s || (s === "imprimiendo" && ["en_cola","laminando"].includes(j.status))).length;
+  $("#tabs").innerHTML = TABS.map(([s, l]) => `<button data-s="${s}" class="${s===TAB?"on":""}">${l}<b>${count(s)}</b></button>`).join("");
+  const rows = base.filter(j => !TAB || j.status === TAB || (TAB === "imprimiendo" && ["en_cola","laminando"].includes(j.status)));
+  if (!rows.length) { $("#list").innerHTML = `<div class="empty">${JOBS.length ? "No hay trabajos con este filtro." : "Aún no hay trabajos. Pulsa “Subir archivo” o arrastra un archivo aquí."}</div>`; return; }
+  $("#list").innerHTML = rows.map(j => {
+    const amount = j.technology === "resin" ? fmtN(j.volume_ml, "ml") : fmtN(j.filament_g, "g");
+    const warn = (j.warnings||[]).length ? `<span class="warn" title="${esc(j.warnings.join("\n"))}"> ⚠</span>` : "";
+    return `<div class="job" data-id="${j.id}">
+      ${j.thumbnail ? `<img class="thumb" loading="lazy" src="/api/jobs/${j.id}/thumbnail">` : `<div class="thumb"></div>`}
+      <div style="min-width:0"><div class="name">${esc(j.name)}${warn}</div><div class="sub">${esc(j.project || "Sin proyecto")} · nº ${j.id}</div></div>
+      <div class="hide-s" style="min-width:0"><div class="name" style="font-weight:500">${esc(pname(j.printer_id))}</div><div class="sub">${esc(j.material || "Sin material")}</div></div>
+      <div class="num hide-s"><div>${amount}</div><div class="sub">${fmtTime(j.est_time_s)}</div></div>
+      <div class="num cost">${fmtEur(j.cost_total)}</div>
+      <span class="pill st-${j.status}">${STATUS[j.status] || j.status}</span></div>`;
   }).join("");
-  const total = jobs.reduce((a, j) => a + (j.cost_total || 0), 0);
-  $("#summary").textContent = `${jobs.length} trabajos · ${fmtEur(total)}`;
 }
 
-async function upload(files) {
-  if (!files.length) return;
-  const fd = new FormData();
-  for (const f of files) fd.append("files", f);
-  fd.append("project", $("#up-project").value); fd.append("priority", $("#up-priority").value);
-  fd.append("due_at", $("#up-due").value); fd.append("tags", $("#up-tags").value);
-  fd.append("source_path", $("#up-route").value); fd.append("created_by", $("#who").value);
-  $("#log").innerHTML = `<div>Importando ${files.length} archivo(s)…</div>`;
-  const res = await (await fetch("/api/jobs", {method:"POST", body:fd})).json();
-  $("#log").innerHTML = res.results.map(r => r.error ? `<div class="err">✗ ${esc(r.file_name)}: ${esc(r.error)}</div>`
-    : r.duplicate ? `<div class="dup">⚠ ${esc(r.file_name)} ya estaba importado (trabajo ${r.job.id})</div>`
-    : `<div>✓ ${esc(r.file_name)} → trabajo ${r.job.id}${(r.job.warnings||[]).length ? " · " + esc(r.job.warnings.join(" · ")) : ""}</div>`).join("");
-  await loadMeta(); await loadJobs();
+// ---------- Subida ----------
+async function startUpload(files) {
+  for (const f of files) {
+    const fd = new FormData(); fd.append("file", f);
+    const r = await fetch("/api/uploads", {method:"POST", body:fd});
+    const d = await r.json();
+    if (!r.ok) { alert(`${f.name}: ${d.detail}`); continue; }
+    QUEUE.push(d);
+  }
+  if (QUEUE.length && !$("#up").open) nextUpload();
 }
 
+function nextUpload() {
+  CUR = QUEUE.shift(); if (!CUR) { $("#up").close(); return; }
+  CUR.form = {project:"", printer_id: CUR.printer_id || "", material: CUR.material || "", quality:"", supports:"", priority:"Mitja", allow_duplicate:false};
+  $("#up-title").textContent = CUR.file_name;
+  $("#up-count").textContent = QUEUE.length ? `+${QUEUE.length} más` : "";
+  const bits = [CUR.slicer, CUR.printer_model, CUR.material_profile,
+    CUR.filament_g != null && fmtN(CUR.filament_g, "g"), CUR.volume_ml != null && fmtN(CUR.volume_ml, "ml"),
+    CUR.est_time_s != null && fmtTime(CUR.est_time_s)].filter(Boolean);
+  $("#up-detected").innerHTML = CUR.needs_slicing
+    ? "Pieza sin laminar. Dinos cómo la quieres y se laminará con vuestro slicer antes de enviarla."
+    : (bits.length ? "Detectado en el archivo: " + esc(bits.join(" · ")) : "No se han encontrado datos en el archivo.")
+      + (CUR.sliced ? "" : `<br><span class="muted">Sin gramos ni tiempo: se calcularán al laminar.</span>`);
+  $("#up-project").value = ""; $("#up-due").value = ""; $("#up-notes").value = "";
+  options($("#up-printer"), META.printers.map(p => [p.id, p.name]), "Elige impresora", CUR.form.printer_id);
+  refreshMaterials();
+  $("#up-mesh").hidden = !CUR.needs_slicing;
+  chips($("#up-quality"), QUALITY, "", v => { CUR.form.quality = v; validate(); });
+  refreshSupports();
+  chips($("#up-priority"), PRIO, "Mitja", v => { CUR.form.priority = v; });
+  $("#up-msg").innerHTML = CUR.duplicate_of ? `<div class="alert">Este archivo ya está en PrintFlow (trabajo nº ${CUR.duplicate_of}). Si lo añades, se creará otro trabajo.</div>` : "";
+  CUR.form.allow_duplicate = !!CUR.duplicate_of;
+  validate();
+  if (!$("#up").open) $("#up").showModal();
+  $("#up-project").focus();
+}
+function refreshMaterials() {
+  const tech = (printer(CUR.form.printer_id) || {}).technology;
+  const keep = materialsFor(tech).some(([v]) => v === CUR.form.material) ? CUR.form.material : "";
+  CUR.form.material = keep;
+  options($("#up-material"), materialsFor(tech), "Elige material", keep);
+}
+function refreshSupports() {
+  const tech = (printer(CUR.form.printer_id) || {}).technology;
+  const opts = tech === "resin" ? {ninguno:"Sin soportes", normales:"Automáticos (PreForm)"} : SUPPORT;
+  if (!(CUR.form.supports in opts)) CUR.form.supports = "";
+  chips($("#up-supports"), opts, CUR.form.supports, v => { CUR.form.supports = v; validate(); });
+}
+function validate() {
+  const f = CUR.form; f.project = $("#up-project").value.trim();
+  const missing = [];
+  if (!f.project) missing.push("proyecto");
+  if (!f.printer_id) missing.push("impresora");
+  if (!f.material) missing.push("material");
+  if (CUR.needs_slicing) { if (!f.quality) missing.push("tipo de pieza"); if (!f.supports) missing.push("soportes"); }
+  $("#up-ok").disabled = missing.length > 0;
+  $("#up-hint").textContent = missing.length ? "Falta: " + missing.join(", ") : "";
+}
+$("#up-project").oninput = validate;
+$("#up-printer").onchange = e => { CUR.form.printer_id = e.target.value; refreshMaterials(); refreshSupports(); validate(); };
+$("#up-material").onchange = e => { CUR.form.material = e.target.value; validate(); };
+$("#up-cancel").onclick = async () => { await fetch(`/api/uploads/${CUR.token}`, {method:"DELETE"}); nextUpload(); };
+$("#up").addEventListener("cancel", e => { e.preventDefault(); $("#up-cancel").click(); });
+$("#up-ok").onclick = async () => {
+  const body = {...CUR.form, due_at: $("#up-due").value, notes: $("#up-notes").value, created_by: $("#who").value};
+  if (!CUR.needs_slicing) { body.quality = null; body.supports = null; }
+  $("#up-ok").disabled = true;
+  const r = await fetch(`/api/uploads/${CUR.token}/confirm`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  const d = await r.json();
+  if (!r.ok) { $("#up-msg").innerHTML = `<div class="error">${esc(d.detail)}</div>`; validate(); return; }
+  await loadMeta(); await loadJobs(); nextUpload();
+};
+
+// ---------- Ficha ----------
 async function openJob(id) {
-  const j = CURRENT = await (await fetch(`/api/jobs/${id}`)).json();
-  $("#d-thumb").src = j.thumbnail ? `/api/jobs/${id}/thumbnail` : "";
+  const j = JOB = await (await fetch(`/api/jobs/${id}`)).json();
+  $("#d-thumb").src = j.thumbnail ? `/api/jobs/${id}/thumbnail` : "/icon-192.png";
   $("#d-name").textContent = j.name;
-  $("#d-sub").textContent = [j.file_name, j.slicer && `${j.slicer} ${j.slicer_version || ""}`, j.created_by && `subido por ${j.created_by}`, j.created_at].filter(Boolean).join(" · ");
-  $("#d-file").href = `/api/jobs/${id}/file`;
-  const facts = [["Impresora (archivo)", j.printer_model], ["Perfil", j.print_profile], ["Material (archivo)", j.material_profile || j.material_type],
-    ["Capa", j.layer_height_mm && j.layer_height_mm + " mm"], ["Boquilla", j.nozzle_mm && j.nozzle_mm + " mm"], ["Capas", j.layers],
-    ["Tiempo", fmtTime(j.est_time_s)], ["Filamento", j.filament_mm && fmtNum(j.filament_mm/1000, "m")]];
-  $("#d-facts").innerHTML = facts.map(([k, v]) => `<div><span class="muted small">${k}</span><b>${esc(v ?? "—")}</b></div>`).join("");
-  $("#d-warn").textContent = (j.warnings || []).join(" · ");
-  for (const k of ["project","printer_id","material","status","priority","due_at","filament_g","volume_ml","labor_h","tags","failure_reason","notes"])
-    $("#d-"+k).value = j[k] ?? "";
+  $("#d-sub").textContent = [j.project, j.slicer, j.created_by && "subido por " + j.created_by, j.created_at && j.created_at.slice(0,10)].filter(Boolean).join(" · ");
+  const amount = j.technology === "resin" ? fmtN(j.volume_ml, "ml") : fmtN(j.filament_g, "g");
+  const facts = [["Cantidad", amount], ["Tiempo", fmtTime(j.est_time_s)], ["Capa", j.layer_height_mm ? j.layer_height_mm + " mm" : "—"], ["Coste", fmtEur(j.cost_total)]];
+  if (j.quality) facts.push(["Pieza", QUALITY[j.quality]], ["Soportes", SUPPORT[j.supports] || j.supports]);
+  $("#d-facts").innerHTML = facts.map(([k,v]) => `<div class="fact"><span>${k}</span><b>${esc(v)}</b></div>`).join("");
+  $("#d-warn").innerHTML = (j.warnings||[]).length ? `<div class="alert">${esc(j.warnings.join(" · "))}</div>` : "";
+  chips($("#d-status"), STATUS, j.status, v => { JOB.status = v; $("#d-failure-box").hidden = v !== "fallido"; });
+  $("#d-failure-box").hidden = j.status !== "fallido";
+  options($("#d-printer_id"), META.printers.map(p => [p.id, p.name]), "—", j.printer_id);
+  options($("#d-material"), materialsFor(j.technology), "—", j.material);
+  for (const k of ["project","labor_h","failure_reason","notes"]) $("#d-"+k).value = j[k] ?? "";
   const c = j.cost_detail || {};
-  $("#d-cost").textContent = `Coste: material ${fmtEur(c.material)} + energía ${fmtEur(c.energy)} + amortización ${fmtEur(c.amortization)} + mano de obra ${fmtEur(c.labor)} + fallo ${fmtEur(c.failure)} + margen ${fmtEur(c.margin)} = ${fmtEur(c.total)}`;
+  $("#d-cost").textContent = `Material ${fmtEur(c.material)} · amortización ${fmtEur(c.amortization)} · mano de obra ${fmtEur(c.labor)} · energía ${fmtEur(c.energy)} = ${fmtEur(c.total)}`;
+  $("#d-file").href = `/api/jobs/${id}/file`;
   $("#dlg").showModal();
 }
-
-async function saveJob() {
-  const body = {};
-  for (const k of ["project","printer_id","material","status","priority","due_at","tags","failure_reason","notes"]) body[k] = $("#d-"+k).value || null;
-  for (const k of ["filament_g","volume_ml","labor_h"]) { const v = $("#d-"+k).value; body[k] = v === "" ? null : parseFloat(v); }
-  body.priority = body.priority || "Mitja"; body.status = body.status || "pendiente"; body.labor_h = body.labor_h ?? 0;
-  const r = await fetch(`/api/jobs/${CURRENT.id}`, {method:"PATCH", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+$("#d-save").onclick = async () => {
+  const body = {status: JOB.status, printer_id: $("#d-printer_id").value || null, material: $("#d-material").value || null,
+    project: $("#d-project").value || null, labor_h: parseFloat($("#d-labor_h").value || "0"),
+    failure_reason: $("#d-failure_reason").value || null, notes: $("#d-notes").value || null};
+  const r = await fetch(`/api/jobs/${JOB.id}`, {method:"PATCH", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
   if (!r.ok) { alert((await r.json()).detail); return; }
-  $("#dlg").close(); await loadMeta(); await loadJobs();
-}
-
-// eventos
-const drop = $("#drop");
-drop.onclick = () => $("#file").click();
-$("#file").onchange = e => upload([...e.target.files]);
-["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
-["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", e => upload([...e.dataTransfer.files]));
-for (const k of ["q","status","printer_id","material","project","priority"]) $("#f-"+k).addEventListener("input", loadJobs);
-document.querySelectorAll("th[data-s]").forEach(th => th.onclick = () => {
-  SORT = {key: th.dataset.s, desc: SORT.key === th.dataset.s ? !SORT.desc : true}; loadJobs(); });
-$("#jobs").onclick = e => { const tr = e.target.closest("tr.job"); if (tr) openJob(tr.dataset.id); };
+  $("#dlg").close(); await loadMeta(); loadJobs();
+};
 $("#d-close").onclick = () => $("#dlg").close();
-$("#d-save").onclick = saveJob;
-$("#d-delete").onclick = async () => { if (confirm("¿Borrar este trabajo de la base de datos?")) {
-  await fetch(`/api/jobs/${CURRENT.id}`, {method:"DELETE"}); $("#dlg").close(); loadJobs(); } };
-$("#export").onclick = () => { const p = query(); p.delete("sort"); p.delete("desc"); location.href = "/api/export.csv?" + p; };
+$("#d-delete").onclick = async () => { if (confirm("¿Borrar este trabajo?")) { await fetch(`/api/jobs/${JOB.id}`, {method:"DELETE"}); $("#dlg").close(); loadJobs(); } };
+
+// ---------- Eventos generales ----------
+$("#btn-upload").onclick = () => $("#file").click();
+$("#file").onchange = e => { startUpload([...e.target.files]); e.target.value = ""; };
+let dragDepth = 0;
+addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; $("#dropzone").classList.add("on"); });
+addEventListener("dragleave", e => { if (--dragDepth <= 0) { dragDepth = 0; $("#dropzone").classList.remove("on"); } });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#dropzone").classList.remove("on"); startUpload([...e.dataTransfer.files]); });
+$("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) { TAB = b.dataset.s; render(); } };
+$("#q").oninput = render; $("#f-printer").onchange = render;
+$("#list").onclick = e => { const r = e.target.closest(".job"); if (r) openJob(r.dataset.id); };
+$("#btn-export").onclick = () => { const p = new URLSearchParams(); if (TAB) p.set("status", TAB); if ($("#f-printer").value) p.set("printer_id", $("#f-printer").value); if ($("#q").value) p.set("q", $("#q").value); location.href = "/api/export.csv?" + p; };
+$("#btn-install").onclick = () => { location.href = "/instalar-printflow.bat"; };
 $("#who").value = localStorage.getItem("pf-who") || "";
 $("#who").oninput = e => localStorage.setItem("pf-who", e.target.value);
 
 loadMeta().then(loadJobs);
-setInterval(() => { if (!$("#dlg").open) loadJobs(); }, 15000);
+setInterval(() => { if (!$("#dlg").open && !$("#up").open) loadJobs(); }, 15000);
 </script>
 </body>
 </html>

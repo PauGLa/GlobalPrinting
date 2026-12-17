@@ -29,11 +29,18 @@ Ver [docs/impresoras.md](docs/impresoras.md) y [config.example.yaml](config.exam
 
 Archivos que se dejen en la carpeta `entrada/` se importan solos y pasan a `entrada/importados/`.
 
+## Para los compañeros
+Abren `http://IP-DEL-PC:8080` y pulsan **Instalar en mi PC**: se descarga un `.bat` que crea un acceso
+directo "PrintFlow" en el escritorio que abre la app en su propia ventana (Edge en modo aplicación).
+No instala nada más; todos trabajan sobre el mismo servidor y la misma base de datos.
+
 ## Qué hace ya
 - Lee `.gcode` (ElegooSlicer, Creality Print, OrcaSlicer, Cura), `.3mf` (familia Orca y Cura), `.form` (PreForm) y `.stl`.
 - Detecta impresora y material, calcula el coste como el Excel (material + amortización 2x + mano de obra 80 €/h,
   más energía, fallo y margen configurables), avisa de duplicados y guarda la miniatura.
-- Web: soltar archivos, tabla con filtros y orden, ficha editable por trabajo, exportar CSV compatible con Excel.
+- Web (tema oscuro): al subir un archivo pide proyecto, impresora, material y observaciones; en un STL además
+  tipo de pieza y soportes, y no deja añadirlo hasta que está todo. Lista con pestañas por estado, ficha editable, CSV.
+- La carpeta vigilada solo acepta archivos ya laminados (gcode, 3mf, form); los STL solo desde la web.
 - Ordena los archivos en `data/files/{proyecto}/{tecnología}/{material}/` (configurable).
 
 ## Pruebas

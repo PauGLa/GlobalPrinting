@@ -52,7 +52,9 @@ class Ingestor:
     def ingest(self, path: Path, *, original_name: str | None = None, project: str | None = None,
                priority: str = "Mitja", tags: str = "", due_at: str | None = None,
                created_by: str | None = None, source_path: str | None = None,
-               notes: str | None = None, allow_duplicate: bool = False) -> dict:
+               notes: str | None = None, allow_duplicate: bool = False,
+               printer_id: str | None = None, material: str | None = None,
+               quality: str | None = None, supports: str | None = None) -> dict:
         path = Path(path)
         name = original_name or path.name
         digest = file_hash(path)
@@ -73,16 +75,19 @@ class Ingestor:
                 info.warnings.append(f"No se pudo consultar PreForm: {e}")
         info.sliced = info.est_time_s is not None and (info.filament_g is not None or info.volume_ml is not None)
 
-        printer_id = match_printer(self.cfg, info)
+        printer_id = printer_id or match_printer(self.cfg, info)
         if printer_id and not info.technology:
             info.technology = (self.cfg.printer(printer_id) or {}).get("technology")
-        material = match_material(self.cfg, info)
+        material = material or match_material(self.cfg, info)
+        if info.file_type in ("stl", "obj", "step", "stp"):
+            info.warnings = [w for w in info.warnings if "elige impresora" not in w]
+            info.warnings.append("Pendiente de laminar con el slicer")
         project = project or guess_project(source_path) or None
         price = compute_price(self.cfg, material=material, grams=info.filament_g, ml=info.volume_ml,
                               time_s=info.est_time_s, printer_id=printer_id)
         if material is None:
             info.warnings.append("Material sin identificar: elígelo en la ficha")
-        elif price.material is None:
+        elif price.material is None and info.file_type not in ("stl", "obj", "step", "stp") and info.sliced:
             info.warnings.append("Falta el precio del material o los gramos/ml")
 
         stored = self._store(path, name, project, info.technology, material, printer_id)
@@ -106,10 +111,31 @@ class Ingestor:
             "cost_detail": json.dumps(price.to_dict()),
             "requested_at": datetime.now().date().isoformat(), "due_at": due_at,
             "thumbnail": thumb, "warnings": json.dumps(info.warnings, ensure_ascii=False), "notes": notes,
+            "quality": quality, "supports": supports,
         }
         job_id = self.db.insert(row)
         log.info("Importado %s como trabajo %s", name, job_id)
         return {"duplicate": bool(dups), "job": self.db.get(job_id)}
+
+    def inspect(self, path: Path, original_name: str | None = None) -> dict:
+        """Lee el archivo sin guardarlo: lo que detecta para precargar el formulario de subida."""
+        info = parse_file(path)
+        name = original_name or path.name
+        if info.file_type == "form" and info.volume_ml is None:
+            if m := re.search(r"(\d+(?:[.,]\d+)?)\s*ml", Path(name).stem, re.I):
+                info.volume_ml = float(m.group(1).replace(",", "."))
+        printer_id = match_printer(self.cfg, info)
+        if printer_id and not info.technology:
+            info.technology = (self.cfg.printer(printer_id) or {}).get("technology")
+        dups = self.db.find_by_hash(file_hash(path))
+        return {
+            "file_name": name, "file_type": info.file_type, "technology": info.technology,
+            "slicer": info.slicer, "printer_model": info.printer_model, "printer_id": printer_id,
+            "material": match_material(self.cfg, info), "material_profile": info.material_profile,
+            "filament_g": info.filament_g, "volume_ml": info.volume_ml, "est_time_s": info.est_time_s,
+            "sliced": info.est_time_s is not None, "needs_slicing": info.file_type in ("stl", "obj", "step", "stp"),
+            "project": None, "duplicate_of": dups[0]["id"] if dups else None,
+        }
 
     def _store(self, src: Path, name: str, project, technology, material, printer_id) -> Path:
         now = datetime.now()

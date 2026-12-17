@@ -10,6 +10,7 @@ from pathlib import Path
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
+from .db import MESH_TYPES
 from .parsers import supported_extensions
 
 log = logging.getLogger("printflow")
@@ -35,7 +36,8 @@ def _wait_stable(path: Path, checks: int = 3, interval: float = 1.0, timeout: fl
 class WatchFolder(FileSystemEventHandler):
     def __init__(self, folder: Path, ingestor):
         self.folder, self.ingestor = folder, ingestor
-        self.exts = tuple(supported_extensions())
+        # Las piezas sin laminar (STL...) solo se aceptan desde la web, con todos los datos rellenos
+        self.exts = tuple(e for e in supported_extensions() if e.lstrip(".") not in MESH_TYPES)
         self._seen: set[Path] = set()
         self._observer = None
         for sub in (DONE, FAILED):

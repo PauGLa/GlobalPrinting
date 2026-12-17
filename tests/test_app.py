@@ -33,20 +33,29 @@ def test_price_matches_excel(cfg):
     assert round(p.total, 2) == 250.56
 
 
+def _upload(c, name, data):
+    r = c.post("/api/uploads", files={"file": (name, io.BytesIO(data) if isinstance(data, bytes) else data)})
+    return r
+
+
 def test_upload_flow(cfg):
     app = create_app(cfg, start_watcher=False)
     with TestClient(app) as c:
-        files = {"files": ("pieza.gcode", io.BytesIO(GCODE.encode()), "application/octet-stream")}
-        r = c.post("/api/jobs", files=files, data={"source_path": r"G:\Unitats compartides\LCD Projects\SUMI LABS - I85\03"})
-        res = r.json()["results"][0]
-        job = res["job"]
-        assert not res["duplicate"]
-        assert job["printer_id"] == "giga" and job["material"] == "PLA Negre"
-        assert job["project"] == "SUMI LABS - I85" and job["filament_g"] == 100
+        up = _upload(c, "pieza.gcode", GCODE.encode()).json()
+        assert up["printer_id"] == "giga" and up["material"] == "PLA Negre" and not up["needs_slicing"]
+        # faltan datos -> error
+        r = c.post(f"/api/uploads/{up['token']}/confirm", json={"printer_id": "giga", "material": "PLA Negre"})
+        assert r.status_code == 400 and "proyecto" in r.json()["detail"]
+        # material de resina en impresora FDM -> error
+        r = c.post(f"/api/uploads/{up['token']}/confirm", json={"project": "SUMI", "printer_id": "giga", "material": "Grey Pro"})
+        assert r.status_code == 400
+        r = c.post(f"/api/uploads/{up['token']}/confirm",
+                   json={"project": "SUMI LABS - I85", "printer_id": "giga", "material": "PLA Negre", "notes": "boca abajo"})
+        job = r.json()["job"]
+        assert job["project"] == "SUMI LABS - I85" and job["filament_g"] == 100 and job["notes"] == "boca abajo"
         assert round(job["cost_material"], 2) == 2.10
-        # duplicado
-        files = {"files": ("otra.gcode", io.BytesIO(GCODE.encode()), "application/octet-stream")}
-        assert c.post("/api/jobs", files=files).json()["results"][0]["duplicate"] is True
+        # duplicado: se avisa al subir
+        assert _upload(c, "otra.gcode", GCODE.encode()).json()["duplicate_of"] == job["id"]
         # filtros y edición
         assert len(c.get("/api/jobs", params={"printer_id": "giga"}).json()) == 1
         j = c.patch(f"/api/jobs/{job['id']}", json={"status": "imprimiendo", "labor_h": 1}).json()
@@ -55,9 +64,22 @@ def test_upload_flow(cfg):
         csv = c.get("/api/export.csv").text
         assert "Projecte" in csv and "SUMI LABS - I85" in csv
         assert c.get("/").status_code == 200
+        assert "Servidor: http://testserver" in c.get("/instalar-printflow.bat").text
         # formato no soportado
-        files = {"files": ("x.txt", io.BytesIO(b"hola"), "text/plain")}
-        assert "error" in c.post("/api/jobs", files=files).json()["results"][0]
+        assert _upload(c, "x.txt", b"hola").status_code == 400
+
+
+def test_stl_requires_requirements(cfg):
+    app = create_app(cfg, start_watcher=False)
+    with TestClient(app) as c:
+        up = _upload(c, "soporte.stl", b"solid x\nendsolid x\n").json()
+        assert up["needs_slicing"]
+        base = {"project": "Delphos", "printer_id": "k1max", "material": "PETG"}
+        r = c.post(f"/api/uploads/{up['token']}/confirm", json=base)
+        assert r.status_code == 400 and "tipo de pieza" in r.json()["detail"]
+        r = c.post(f"/api/uploads/{up['token']}/confirm", json={**base, "quality": "rigida", "supports": "arbol"})
+        job = r.json()["job"]
+        assert job["quality"] == "rigida" and job["supports"] == "arbol" and job["technology"] == "fdm"
 
 
 def test_upload_real_samples(cfg):
@@ -66,5 +88,4 @@ def test_upload_real_samples(cfg):
         for name, printer in [("giga.gcode", "giga"), ("k1max_creality.3mf", "k1max"),
                               ("artillery.3mf", "x1"), ("keya.form", "form4l")]:
             p = sample(name)
-            r = c.post("/api/jobs", files={"files": (name, p.open("rb"))}).json()["results"][0]
-            assert r["job"]["printer_id"] == printer, name
+            assert _upload(c, name, p.open("rb")).json()["printer_id"] == printer, name

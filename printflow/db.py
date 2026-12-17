@@ -53,11 +53,18 @@ CREATE TABLE IF NOT EXISTS jobs (
     finished_at TEXT,
     thumbnail TEXT,
     warnings TEXT,
-    notes TEXT
+    notes TEXT,
+    quality TEXT,
+    supports TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_jobs_hash ON jobs(file_hash);
 CREATE INDEX IF NOT EXISTS ix_jobs_status ON jobs(status);
 """
+
+MIGRATIONS = [("quality", "TEXT"), ("supports", "TEXT")]
+QUALITIES = ("rigida", "estandar", "rapida", "flexible")
+SUPPORTS = ("ninguno", "normales", "arbol")
+MESH_TYPES = ("stl", "obj", "step", "stp")
 
 FILTERABLE = {"status", "printer_id", "material", "project", "technology", "priority", "slicer", "file_type"}
 SORTABLE = {"id", "created_at", "name", "project", "printer_id", "material", "est_time_s",
@@ -73,6 +80,10 @@ class DB:
         with self._lock:
             self._conn.executescript(SCHEMA)
             self._conn.execute("PRAGMA journal_mode=WAL")
+            have = {r[1] for r in self._conn.execute("PRAGMA table_info(jobs)")}
+            for col, typ in MIGRATIONS:
+                if col not in have:
+                    self._conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} {typ}")
 
     def insert(self, row: dict) -> int:
         row = {**row, "created_at": row.get("created_at") or datetime.now().isoformat(timespec="seconds")}
