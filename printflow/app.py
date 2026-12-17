@@ -9,12 +9,13 @@ import logging
 import re
 import shutil
 import uuid
+from urllib.parse import unquote
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi import Request
+from fastapi import Header, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -216,7 +217,7 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         return _job(job_id)
 
     @app.patch("/api/jobs/{job_id}")
-    def patch_job(job_id: int, patch: JobPatch):
+    def patch_job(job_id: int, patch: JobPatch, x_user: str | None = Header(default=None)):
         j = _job(job_id)
         fields = patch.model_dump(exclude_unset=True)
         if "status" in fields and fields["status"] not in STATUSES:
@@ -232,15 +233,29 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
             fields["started_at"] = now
         if fields.get("status") in ("hecho", "fallido"):
             fields["finished_at"] = now
+        changes = {k: [j.get(k), v] for k, v in fields.items()
+                   if k not in ("started_at", "finished_at") and j.get(k) != v and not (j.get(k) in (None, "") and v in (None, ""))}
         if "placement" in fields:
             fields["placement"] = json.dumps(fields["placement"]) if fields["placement"] else None
         db.update(job_id, fields)
+        who = unquote(x_user) if x_user else None
+        if "status" in changes:
+            db.log(job_id, "estado", who, {"de": changes["status"][0], "a": changes["status"][1],
+                                           **({"motivo": fields.get("failure_reason")} if fields.get("failure_reason") else {})})
+            changes.pop("status")
+        if "status" in fields:
+            changes.pop("failure_reason", None)
+        if "placement" in changes:
+            db.log(job_id, "posición", who, {"posición": changes.pop("placement")[1]})
+        if changes:
+            db.log(job_id, "editado", who, {k: {"antes": a, "ahora": b} for k, (a, b) in changes.items()})
         return ingestor.recompute(job_id)
 
     @app.delete("/api/jobs/{job_id}")
-    def delete_job(job_id: int):
-        _job(job_id)
+    def delete_job(job_id: int, x_user: str | None = Header(default=None)):
+        j = _job(job_id)
         db.delete(job_id)
+        db.log(job_id, "borrado", unquote(x_user) if x_user else None, {"archivo": j["file_name"]}, job_name=j["name"])
         return {"ok": True}
 
     @app.get("/api/jobs/{job_id}/thumbnail")
@@ -257,6 +272,14 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         if not p.exists():
             raise HTTPException(404, "Archivo no encontrado")
         return FileResponse(p, filename=j["file_name"])
+
+    @app.get("/api/jobs/{job_id}/events")
+    def job_events(job_id: int):
+        return db.events(job_id)
+
+    @app.get("/api/events")
+    def all_events(limit: int = 100):
+        return db.events(limit=min(limit, 1000))
 
     @app.get("/api/jobs/{job_id}/preview")
     def preview(job_id: int):

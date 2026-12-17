@@ -114,6 +114,8 @@ class Ingestor:
             "quality": quality, "supports": supports,
         }
         job_id = self.db.insert(row)
+        self.db.log(job_id, "creado", created_by, {"archivo": name, "impresora": printer_id, "material": material,
+                                                   "proyecto": project}, job_name=row["name"])
         log.info("Importado %s como trabajo %s", name, job_id)
         return {"duplicate": bool(dups), "job": self.db.get(job_id)}
 

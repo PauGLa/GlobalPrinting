@@ -57,6 +57,16 @@ CREATE TABLE IF NOT EXISTS jobs (
     quality TEXT,
     supports TEXT
 );
+CREATE TABLE IF NOT EXISTS job_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER NOT NULL,
+    job_name TEXT,
+    at TEXT NOT NULL,
+    who TEXT,
+    action TEXT NOT NULL,
+    detail TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_events_job ON job_events(job_id);
 CREATE INDEX IF NOT EXISTS ix_jobs_hash ON jobs(file_hash);
 CREATE INDEX IF NOT EXISTS ix_jobs_status ON jobs(status);
 """
@@ -99,6 +109,30 @@ class DB:
         sets = ", ".join(f"{k} = ?" for k in fields)
         with self._lock, self._conn:
             self._conn.execute(f"UPDATE jobs SET {sets} WHERE id = ?", [*fields.values(), job_id])
+
+    def log(self, job_id: int, action: str, who: str | None = None, detail: dict | None = None,
+            job_name: str | None = None) -> None:
+        if job_name is None:
+            r = self._conn.execute("SELECT name FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            job_name = r[0] if r else None
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO job_events (job_id, job_name, at, who, action, detail) VALUES (?, ?, ?, ?, ?, ?)",
+                (job_id, job_name, datetime.now().isoformat(timespec="seconds"), who, action,
+                 json.dumps(detail, ensure_ascii=False) if detail else None))
+
+    def events(self, job_id: int | None = None, limit: int = 200) -> list[dict]:
+        sql, args = "SELECT * FROM job_events", []
+        if job_id is not None:
+            sql += " WHERE job_id = ?"
+            args.append(job_id)
+        sql += " ORDER BY id DESC LIMIT ?"
+        out = []
+        for r in self._conn.execute(sql, [*args, limit]):
+            d = dict(r)
+            d["detail"] = json.loads(d["detail"]) if d["detail"] else None
+            out.append(d)
+        return out
 
     def get(self, job_id: int) -> dict | None:
         r = self._conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()

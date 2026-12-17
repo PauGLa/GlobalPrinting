@@ -124,3 +124,20 @@ def test_3mf_mesh(cfg):
         assert c.get(f"/api/jobs/{job['id']}/preview").json()["kind"] == "mesh"
         stl = c.get(f"/api/jobs/{job['id']}/mesh.stl").content
         assert len(stl) > 84 and int.from_bytes(stl[80:84], "little") > 1000
+
+
+def test_history(cfg):
+    app = create_app(cfg, start_watcher=False)
+    with TestClient(app) as c:
+        up = _upload(c, "pieza.gcode", GCODE.encode()).json()
+        job = c.post(f"/api/uploads/{up['token']}/confirm",
+                     json={"project": "SUMI", "printer_id": "giga", "material": "PLA Negre", "created_by": "Pau"}).json()["job"]
+        c.patch(f"/api/jobs/{job['id']}", json={"status": "imprimiendo"}, headers={"X-User": "Marta"})
+        c.patch(f"/api/jobs/{job['id']}", json={"status": "fallido", "failure_reason": "Failed half-way"}, headers={"X-User": "Marta"})
+        c.patch(f"/api/jobs/{job['id']}", json={"material": "PLA Blanc"}, headers={"X-User": "Pau"})
+        ev = c.get(f"/api/jobs/{job['id']}/events").json()
+        assert [e["action"] for e in ev] == ["editado", "estado", "estado", "creado"]
+        assert ev[1]["detail"] == {"de": "imprimiendo", "a": "fallido", "motivo": "Failed half-way"} and ev[1]["who"] == "Marta"
+        assert ev[0]["detail"]["material"] == {"antes": "PLA Negre", "ahora": "PLA Blanc"}
+        c.delete(f"/api/jobs/{job['id']}", headers={"X-User": "Pau"})
+        assert c.get("/api/events").json()[0]["action"] == "borrado"

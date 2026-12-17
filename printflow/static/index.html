@@ -34,7 +34,7 @@
   header .spacer { flex:1; }
   header .who { width:160px; }
 
-  main { max-width:1200px; margin:0 auto; padding:20px 24px 60px; }
+  main { max-width:1500px; margin:0 auto; padding:20px 24px 60px; }
   .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
   .tabs { display:flex; gap:4px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:4px; }
   .tabs button { border:none; background:transparent; color:var(--muted); padding:7px 12px; border-radius:7px; }
@@ -89,6 +89,7 @@
   .hero:hover { border-color:var(--blue); }
   .hero .big { font-size:17px; font-weight:600; } .hero .plus { width:46px; height:46px; border-radius:12px; background:var(--blue);
           display:flex; align-items:center; justify-content:center; font-size:26px; color:#fff; flex:none; }
+  .hero[hidden], section[hidden] { display:none; }
   #welcome { width:min(560px,95vw); }
   .choices { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:8px 20px 20px; }
   .choice { background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:22px 16px; text-align:left; }
@@ -102,6 +103,28 @@
   .v-bar { display:flex; gap:10px; align-items:center; padding:12px 20px; flex-wrap:wrap; }
   #v-edit:not([hidden]) { display:inline-flex; gap:8px; }
   .v-bar input[type=range] { width:320px; padding:0; accent-color:var(--blue); }
+  nav.views { display:flex; gap:4px; margin-left:18px; }
+  nav.views button { border:none; background:transparent; color:var(--muted); padding:8px 14px; border-radius:8px; font-weight:600; }
+  nav.views button.on { background:var(--blue-soft); color:var(--ink); }
+  .group-title { display:flex; align-items:center; gap:10px; margin:18px 0 8px; font-weight:600; }
+  .group-title .count { color:var(--blue2); font-size:12px; }
+  .group-title .tech { color:var(--muted); font-weight:400; font-size:12px; }
+  .reg { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:16px; align-items:start; }
+  .tablewrap { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:auto; max-height:calc(100vh - 230px); }
+  table.db { border-collapse:collapse; width:100%; font-size:13px; }
+  table.db th { position:sticky; top:0; background:var(--panel2); color:var(--muted); font-weight:600; text-align:left; padding:9px 10px; cursor:pointer; white-space:nowrap; z-index:1; }
+  table.db td { padding:8px 9px; border-top:1px solid var(--line); white-space:nowrap; max-width:240px; overflow:hidden; text-overflow:ellipsis; }
+  table.db tr:hover td { background:#111826; cursor:pointer; }
+  table.db tfoot td { position:sticky; bottom:0; background:var(--panel2); font-weight:600; }
+  .feed { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; max-height:calc(100vh - 230px); overflow:auto; }
+  .feed h3 { margin:0 0 8px; font-size:14px; }
+  .ev { border-left:2px solid var(--line); padding:2px 0 10px 10px; margin-left:4px; font-size:12.5px; }
+  .ev .when { color:var(--muted); font-size:11px; }
+  .ev.estado { border-color:var(--blue); } .ev.creado { border-color:var(--ok); } .ev.borrado { border-color:var(--bad); }
+  .history { display:grid; gap:2px; max-height:180px; overflow:auto; }
+  .filters2 { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center; }
+  .filters2 input, .filters2 select { width:auto; }
+  @media (max-width:1000px) { .reg { grid-template-columns:1fr; } }
   @media (max-width:860px) { .job { grid-template-columns:48px 1fr 90px; } .job .hide-s { display:none; } }
 </style>
 </head>
@@ -109,6 +132,7 @@
 <header>
   <img src="/icon-192.png" alt="">
   <h1>Print<span>Flow</span></h1>
+  <nav class="views" id="views"><button data-v="cola" class="on">Cola de impresión</button><button data-v="registro">Registro</button></nav>
   <div class="spacer"></div>
   <button class="ghost" id="btn-install" title="Crea un acceso directo en el escritorio">Instalar en mi PC</button>
   <button class="ghost" id="btn-export">Exportar CSV</button>
@@ -120,12 +144,30 @@
 <main>
   <div class="hero" id="hero"><div class="plus">＋</div><div><div class="big">Imprimir un archivo</div>
     <div class="muted">Haz clic o arrastra aquí un gcode, 3mf, form o STL</div></div></div>
+  <section id="view-cola">
   <div class="toolbar">
     <div class="tabs" id="tabs"></div>
     <input class="search" id="q" placeholder="Buscar pieza o proyecto">
     <select id="f-printer"></select>
   </div>
-  <div class="list" id="list"></div>
+  <div id="list"></div>
+  </section>
+
+  <section id="view-registro" hidden>
+    <div class="filters2">
+      <input id="r-q" placeholder="Buscar en todo el registro" style="width:240px">
+      <select id="r-status"></select>
+      <select id="r-printer"></select>
+      <select id="r-project"></select>
+      <label class="muted" style="font-size:12px">Desde <input type="date" id="r-from"></label>
+      <label class="muted" style="font-size:12px">Hasta <input type="date" id="r-to"></label>
+      <button class="ghost" id="r-export" style="margin-left:auto">Exportar esta vista (CSV)</button>
+    </div>
+    <div class="reg">
+      <div class="tablewrap"><table class="db"><thead id="r-head"></thead><tbody id="r-body"></tbody><tfoot id="r-foot"></tfoot></table></div>
+      <div class="feed"><h3>Actividad reciente</h3><div id="feed"></div></div>
+    </div>
+  </section>
 </main>
 
 <div id="dropzone">Suelta los archivos para subirlos</div>
@@ -174,6 +216,7 @@
     <div class="field" id="d-failure-box" hidden><label>Motivo del fallo</label><input id="d-failure_reason" placeholder="Failed half-way, base unlocked…"></div>
     <div class="field"><label>Observaciones</label><textarea id="d-notes" rows="2"></textarea></div>
     <div class="muted" style="font-size:12px" id="d-cost"></div>
+    <div class="field"><label>Historial</label><div class="history" id="d-history"></div></div>
   </div>
   <div class="dlg-foot">
     <button class="ghost danger" id="d-delete" style="margin-right:auto">Borrar</button>
@@ -188,7 +231,7 @@
   <div class="dlg-head"><img src="/icon-192.png" style="width:34px;height:34px" alt=""><h2>¿Qué quieres hacer?</h2></div>
   <div class="choices">
     <button class="choice main" id="w-print"><div class="ico">⬆</div><b>Imprimir un archivo</b><span>Sube un gcode, 3mf, form o STL</span></button>
-    <button class="choice" id="w-browse"><div class="ico">☰</div><b>Ver los trabajos</b><span>Cola, estado, costes y exportar</span></button>
+    <button class="choice" id="w-browse"><div class="ico">☰</div><b>Ver los trabajos</b><span>Cola por impresora y registro de impresiones</span></button>
   </div>
 </dialog>
 
@@ -218,7 +261,10 @@ const STATUS = {pendiente:"Pendiente", laminando:"Laminando", en_cola:"En cola",
 const QUALITY = {rigida:"Rígida", estandar:"Estándar", rapida:"Rápida", flexible:"Flexible"};
 const SUPPORT = {ninguno:"Sin soportes", normales:"Normales", arbol:"En árbol"};
 const PRIO = {Alta:"Alta", Mitja:"Media", Baixa:"Baja"};
-const TABS = [["", "Todos"], ["pendiente","Pendientes"], ["imprimiendo","Imprimiendo"], ["hecho","Hechos"], ["fallido","Fallidos"]];
+const ACTIVE = ["pendiente","laminando","en_cola","imprimiendo"];
+const TABS = [["", "Activos"], ["pendiente","Pendientes"], ["imprimiendo","Imprimiendo"]];
+let VIEW = "cola", RSORT = {k:"id", desc:true};
+const userHeaders = (extra = {}) => ({...extra, "X-User": encodeURIComponent($("#who").value || "")});
 let META, JOBS = [], TAB = "", QUEUE = [], CUR = null, JOB = null;
 
 const printer = id => META.printers.find(p => p.id === id);
@@ -238,31 +284,85 @@ const materialsFor = tech => META.materials.filter(m => !tech || m.technology ==
 async function loadMeta() {
   META = await (await fetch("/api/meta")).json();
   options($("#f-printer"), META.printers.map(p => [p.id, p.name]), "Todas las impresoras", $("#f-printer").value);
+  options($("#r-status"), Object.entries(STATUS), "Todos los estados", $("#r-status").value);
+  options($("#r-printer"), META.printers.map(p => [p.id, p.name]), "Todas las impresoras", $("#r-printer").value);
+  options($("#r-project"), META.projects.map(p => [p, p]), "Todos los proyectos", $("#r-project").value);
   $("#projects").innerHTML = META.projects.map(p => `<option value="${esc(p)}">`).join("");
   $("#file").accept = META.extensions.join(",");
 }
 
 async function loadJobs() { JOBS = await (await fetch("/api/jobs?limit=2000")).json(); render(); }
 
-function render() {
+function jobRow(j) {
+  const amount = j.technology === "resin" ? fmtN(j.volume_ml, "ml") : fmtN(j.filament_g, "g");
+  const warn = (j.warnings||[]).length ? `<span class="warn" title="${esc(j.warnings.join("\n"))}"> ⚠</span>` : "";
+  return `<div class="job" data-id="${j.id}">
+    ${j.thumbnail ? `<img class="thumb" loading="lazy" src="/api/jobs/${j.id}/thumbnail">` : `<div class="thumb"></div>`}
+    <div style="min-width:0"><div class="name">${esc(j.name)}${warn}</div><div class="sub">${esc(j.project || "Sin proyecto")} · nº ${j.id}${j.created_by ? " · " + esc(j.created_by) : ""}</div></div>
+    <div class="hide-s" style="min-width:0"><div class="name" style="font-weight:500">${esc(j.material || "Sin material")}</div><div class="sub">${j.due_at ? "Entrega " + esc(j.due_at) : PRIO[j.priority] + " prioridad"}</div></div>
+    <div class="num hide-s"><div>${amount}</div><div class="sub">${fmtTime(j.est_time_s)}</div></div>
+    <div class="num cost">${fmtEur(j.cost_total)}</div>
+    <span class="pill st-${j.status}">${STATUS[j.status] || j.status}</span></div>`;
+}
+
+function render() { if (VIEW === "cola") renderQueue(); else renderRegistry(); }
+
+function renderQueue() {
   const q = $("#q").value.toLowerCase(), pf = $("#f-printer").value;
+  const isIn = (j, s) => !s ? ACTIVE.includes(j.status) : s === "imprimiendo" ? ["en_cola","laminando","imprimiendo"].includes(j.status) : j.status === s;
   const base = JOBS.filter(j => (!pf || j.printer_id === pf) && (!q || `${j.name} ${j.project} ${j.notes}`.toLowerCase().includes(q)));
-  const count = s => base.filter(j => !s || j.status === s || (s === "imprimiendo" && ["en_cola","laminando"].includes(j.status))).length;
-  $("#tabs").innerHTML = TABS.map(([s, l]) => `<button data-s="${s}" class="${s===TAB?"on":""}">${l}<b>${count(s)}</b></button>`).join("");
-  const rows = base.filter(j => !TAB || j.status === TAB || (TAB === "imprimiendo" && ["en_cola","laminando"].includes(j.status)));
-  if (!rows.length) { $("#list").innerHTML = `<div class="empty">${JOBS.length ? "No hay trabajos con este filtro." : "Aún no hay trabajos. Pulsa “Subir archivo” o arrastra un archivo aquí."}</div>`; return; }
-  $("#list").innerHTML = rows.map(j => {
-    const amount = j.technology === "resin" ? fmtN(j.volume_ml, "ml") : fmtN(j.filament_g, "g");
-    const warn = (j.warnings||[]).length ? `<span class="warn" title="${esc(j.warnings.join("\n"))}"> ⚠</span>` : "";
-    return `<div class="job" data-id="${j.id}">
-      ${j.thumbnail ? `<img class="thumb" loading="lazy" src="/api/jobs/${j.id}/thumbnail">` : `<div class="thumb"></div>`}
-      <div style="min-width:0"><div class="name">${esc(j.name)}${warn}</div><div class="sub">${esc(j.project || "Sin proyecto")} · nº ${j.id}</div></div>
-      <div class="hide-s" style="min-width:0"><div class="name" style="font-weight:500">${esc(pname(j.printer_id))}</div><div class="sub">${esc(j.material || "Sin material")}</div></div>
-      <div class="num hide-s"><div>${amount}</div><div class="sub">${fmtTime(j.est_time_s)}</div></div>
-      <div class="num cost">${fmtEur(j.cost_total)}</div>
-      <span class="pill st-${j.status}">${STATUS[j.status] || j.status}</span></div>`;
+  $("#tabs").innerHTML = TABS.map(([s, l]) => `<button data-s="${s}" class="${s===TAB?"on":""}">${l}<b>${base.filter(j => isIn(j, s)).length}</b></button>`).join("");
+  const rows = base.filter(j => isIn(j, TAB));
+  if (!rows.length) { $("#list").innerHTML = `<div class="empty">${JOBS.length ? "No hay nada en cola. Los trabajos terminados están en Registro." : "Aún no hay trabajos. Pulsa “Imprimir un archivo”."}</div>`; return; }
+  const order = {Alta:0, Mitja:1, Baixa:2};
+  const groups = [...META.printers.map(p => [p.id, p.name, p.technology]), ["", "Sin impresora asignada", ""]];
+  $("#list").innerHTML = groups.map(([id, name, tech]) => {
+    const g = rows.filter(j => (j.printer_id || "") === id)
+      .sort((a, b) => (a.status === "imprimiendo" ? -1 : 0) - (b.status === "imprimiendo" ? -1 : 0) || order[a.priority] - order[b.priority] || a.id - b.id);
+    if (!g.length) return "";
+    const hours = g.reduce((t, j) => t + (j.est_time_s || 0), 0);
+    return `<div class="group-title">${esc(name)} <span class="count">${g.length} en cola · ${fmtTime(hours)}</span><span class="tech">${tech === "resin" ? "Resina" : tech === "fdm" ? "Filamento" : ""}</span></div>
+      <div class="list">${g.map(jobRow).join("")}</div>`;
   }).join("");
 }
+
+const RCOLS = [["id","Nº"],["created_at","Fecha"],["name","Pieza"],["project","Proyecto"],["printer_id","Impresora"],["material","Material"],
+  ["filament_g","g / ml"],["est_time_s","Tiempo"],["cost_total","Coste"],["status","Estado"],["created_by","Subido por"],["finished_at","Terminado"],["notes","Observaciones"]];
+function registryRows() {
+  const q = $("#r-q").value.toLowerCase(), st = $("#r-status").value, pf = $("#r-printer").value, pr = $("#r-project").value;
+  const from = $("#r-from").value, to = $("#r-to").value;
+  return JOBS.filter(j => (!st || j.status === st) && (!pf || j.printer_id === pf) && (!pr || j.project === pr)
+      && (!from || (j.created_at || "") >= from) && (!to || (j.created_at || "").slice(0,10) <= to)
+      && (!q || Object.values(j).join(" ").toLowerCase().includes(q)))
+    .sort((a, b) => { const k = RSORT.k, x = a[k] ?? "", y = b[k] ?? ""; const r = x < y ? -1 : x > y ? 1 : 0; return RSORT.desc ? -r : r; });
+}
+function renderRegistry() {
+  const rows = registryRows();
+  $("#r-head").innerHTML = "<tr>" + RCOLS.map(([k, l]) => `<th data-k="${k}">${l}${RSORT.k === k ? (RSORT.desc ? " ↓" : " ↑") : ""}</th>`).join("") + "</tr>";
+  $("#r-body").innerHTML = rows.map(j => `<tr data-id="${j.id}"><td>${j.id}</td><td>${esc((j.created_at||"").slice(0,10))}</td><td title="${esc(j.file_name)}">${esc(j.name)}</td>
+    <td>${esc(j.project || "")}</td><td>${esc(pname(j.printer_id))}</td><td>${esc(j.material || "")}</td>
+    <td class="num">${j.technology === "resin" ? fmtN(j.volume_ml, "ml") : fmtN(j.filament_g, "g")}</td><td class="num">${fmtTime(j.est_time_s)}</td>
+    <td class="num">${fmtEur(j.cost_total)}</td><td><span class="pill st-${j.status}">${STATUS[j.status]}</span></td>
+    <td>${esc(j.created_by || "")}</td><td>${esc((j.finished_at||"").slice(0,10))}</td><td title="${esc(j.notes)}">${esc(j.notes || j.failure_reason || "")}</td></tr>`).join("")
+    || `<tr><td colspan="${RCOLS.length}" class="muted" style="text-align:center;padding:30px">Sin resultados</td></tr>`;
+  const sum = k => rows.reduce((t, j) => t + (j[k] || 0), 0);
+  $("#r-foot").innerHTML = `<tr><td colspan="6">${rows.length} impresiones</td><td class="num">${fmtN(sum("filament_g"),"g")} · ${fmtN(sum("volume_ml"),"ml")}</td>
+    <td class="num">${fmtTime(sum("est_time_s"))}</td><td class="num">${fmtEur(sum("cost_total"))}</td><td colspan="4"></td></tr>`;
+}
+
+const FIELD = {project:"proyecto", printer_id:"impresora", material:"material", labor_h:"mano de obra", notes:"observaciones", priority:"prioridad", due_at:"entrega", filament_g:"gramos", volume_ml:"ml"};
+function describe(e) {
+  const d = e.detail || {};
+  if (e.action === "creado") return `Subido${d.impresora ? " para " + esc(pname(d.impresora)) : ""}${d.material ? " en " + esc(d.material) : ""}`;
+  if (e.action === "estado") return `Estado: ${STATUS[d.de] || d.de} → <b>${STATUS[d.a] || d.a}</b>${d.motivo ? " (" + esc(d.motivo) + ")" : ""}`;
+  if (e.action === "borrado") return "Borrado";
+  if (e.action === "posición") return "Posición en la cama cambiada";
+  if (e.action === "editado") return "Cambiado: " + Object.entries(d).map(([k, v]) => `${FIELD[k] || k} ${esc(v.antes ?? "—")} → ${esc(v.ahora ?? "—")}`).join(", ");
+  return esc(e.action);
+}
+const evHtml = (e, withName) => `<div class="ev ${e.action}"><div class="when">${esc(e.at.replace("T"," ").slice(0,16))}${e.who ? " · " + esc(e.who) : ""}</div>
+  ${withName ? `<b>${esc(e.job_name || "nº " + e.job_id)}</b> · ` : ""}${describe(e)}</div>`;
+async function loadFeed() { const ev = await (await fetch("/api/events?limit=80")).json(); $("#feed").innerHTML = ev.map(e => evHtml(e, true)).join("") || `<div class="muted">Sin actividad</div>`; }
 
 // ---------- Subida ----------
 async function startUpload(files) {
@@ -357,18 +457,20 @@ async function openJob(id) {
   const c = j.cost_detail || {};
   $("#d-cost").textContent = `Material ${fmtEur(c.material)} · amortización ${fmtEur(c.amortization)} · mano de obra ${fmtEur(c.labor)} · energía ${fmtEur(c.energy)} = ${fmtEur(c.total)}`;
   $("#d-file").href = `/api/jobs/${id}/file`;
+  const ev = await (await fetch(`/api/jobs/${id}/events`)).json();
+  $("#d-history").innerHTML = ev.map(e => evHtml(e, false)).join("") || `<div class="muted">Sin historial</div>`;
   $("#dlg").showModal();
 }
 $("#d-save").onclick = async () => {
   const body = {status: JOB.status, printer_id: $("#d-printer_id").value || null, material: $("#d-material").value || null,
     project: $("#d-project").value || null, labor_h: parseFloat($("#d-labor_h").value || "0"),
     failure_reason: $("#d-failure_reason").value || null, notes: $("#d-notes").value || null};
-  const r = await fetch(`/api/jobs/${JOB.id}`, {method:"PATCH", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  const r = await fetch(`/api/jobs/${JOB.id}`, {method:"PATCH", headers:userHeaders({"Content-Type":"application/json"}), body:JSON.stringify(body)});
   if (!r.ok) { alert((await r.json()).detail); return; }
-  $("#dlg").close(); await loadMeta(); loadJobs();
+  $("#dlg").close(); await loadMeta(); loadJobs(); if (VIEW === "registro") loadFeed();
 };
 $("#d-close").onclick = () => $("#dlg").close();
-$("#d-delete").onclick = async () => { if (confirm("¿Borrar este trabajo?")) { await fetch(`/api/jobs/${JOB.id}`, {method:"DELETE"}); $("#dlg").close(); loadJobs(); } };
+$("#d-delete").onclick = async () => { if (confirm("¿Borrar este trabajo?")) { await fetch(`/api/jobs/${JOB.id}`, {method:"DELETE", headers:userHeaders()}); $("#dlg").close(); loadJobs(); } };
 
 // ---------- Eventos generales ----------
 $("#btn-upload").onclick = () => $("#file").click();
@@ -384,6 +486,16 @@ addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; $("#dropzo
 addEventListener("dragleave", e => { if (--dragDepth <= 0) { dragDepth = 0; $("#dropzone").classList.remove("on"); } });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#dropzone").classList.remove("on"); startUpload([...e.dataTransfer.files]); });
+$("#views").onclick = e => { const b = e.target.closest("button"); if (!b) return; VIEW = b.dataset.v;
+  document.querySelectorAll("#views button").forEach(x => x.classList.toggle("on", x === b));
+  $("#view-cola").hidden = VIEW !== "cola"; $("#view-registro").hidden = VIEW !== "registro"; $("#hero").hidden = VIEW !== "cola";
+  if (VIEW === "registro") loadFeed(); render(); };
+for (const id of ["r-q","r-status","r-printer","r-project","r-from","r-to"]) $("#"+id).addEventListener("input", renderRegistry);
+$("#r-head").onclick = e => { const th = e.target.closest("th"); if (!th) return; RSORT = {k: th.dataset.k, desc: RSORT.k === th.dataset.k ? !RSORT.desc : true}; renderRegistry(); };
+$("#r-body").onclick = e => { const tr = e.target.closest("tr[data-id]"); if (tr) openJob(tr.dataset.id); };
+$("#r-export").onclick = () => { const p = new URLSearchParams(); if ($("#r-status").value) p.set("status", $("#r-status").value);
+  if ($("#r-printer").value) p.set("printer_id", $("#r-printer").value); if ($("#r-project").value) p.set("project", $("#r-project").value);
+  if ($("#r-q").value) p.set("q", $("#r-q").value); location.href = "/api/export.csv?" + p; };
 $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) { TAB = b.dataset.s; render(); } };
 $("#q").oninput = render; $("#f-printer").onchange = render;
 $("#list").onclick = e => { const r = e.target.closest(".job"); if (r) openJob(r.dataset.id); };

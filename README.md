@@ -40,6 +40,9 @@ No instala nada más; todos trabajan sobre el mismo servidor y la misma base de 
   más energía, fallo y margen configurables), avisa de duplicados y guarda la miniatura.
 - Web (tema oscuro): al subir un archivo pide proyecto, impresora, material y observaciones; en un STL además
   tipo de pieza y soportes, y no deja añadirlo hasta que está todo. Lista con pestañas por estado, ficha editable, CSV.
+- Dos apartados: **Cola de impresión** (trabajos activos agrupados por impresora, con horas en cola) y **Registro**
+  (toda la base de datos en tabla, filtros por estado, impresora, proyecto y fechas, totales, exportar, y actividad reciente).
+  Cada trabajo guarda su historial: quién lo subió, cambios de estado (con motivo de fallo) y ediciones.
 - Al abrir pregunta "Imprimir un archivo" o "Ver los trabajos".
 - Proyectos: se leen las subcarpetas de `LCD Projects` del Drive (Google Drive para escritorio, `server.projects_folders`).
 - Visor 3D único para todas las impresoras (three.js, incluido en `static/vendor`): cama y volumen de cada máquina,
