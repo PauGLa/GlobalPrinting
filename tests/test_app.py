@@ -253,16 +253,18 @@ def test_excel_rows_link_drive_files(cfg, tmp_path):
         assert pv["kind"] == "mesh" and pv["file"] == "KEYA_PRUEBA_97ML.stl"
         assert c.get(f"/api/jobs/{a['id']}/mesh.stl").content == stl
         assert c.get(f"/api/jobs/{a['id']}/events").json()[0]["action"] == "vinculado"
-        # carpeta renombrada -> se usa la superior; sin nombre igual hay que elegir
-        assert c.get(f"/api/jobs/{b['id']}/preview").json()["kind"] == "none"
+        # carpeta renombrada -> se usa la superior; sin nombre igual se enseña la más parecida como "posible"
+        pv = c.get(f"/api/jobs/{b['id']}/preview").json()
+        assert pv["kind"] == "mesh" and pv["certain"] is False and pv["file"] == "otra_pieza_v2.stl"
         lk = c.get(f"/api/jobs/{b['id']}/linked").json()
         assert lk["folder"] == str(folder) and [x["rel"] for x in lk["candidates"]][0] == "sub/otra_pieza_v2.stl"
-        assert "KEYA_PRUEBA_97ML.form" not in [x["name"] for x in lk["candidates"]]
+        assert [x["type"] for x in lk["candidates"] if x["name"] == "KEYA_PRUEBA_97ML.form"] == ["form"]
         key = lk["candidates"][0]["key"]
         assert key == "KEYA - I67/3_MODELING/PRINT_260810/sub/otra_pieza_v2.stl"
         assert c.post(f"/api/jobs/{b['id']}/link", json={"key": "../secreto.stl"}).status_code == 400
         assert c.post(f"/api/jobs/{b['id']}/link", json={"key": key}).status_code == 200
-        assert c.get(f"/api/jobs/{b['id']}/preview").json()["kind"] == "mesh"
+        pv = c.get(f"/api/jobs/{b['id']}/preview").json()
+        assert pv["kind"] == "mesh" and pv["certain"] is True and pv["printer"] is None
         assert c.get(f"/api/jobs/{b['id']}/file").content == stl
 
 
@@ -322,7 +324,12 @@ def test_excel_rows_found_by_name(cfg, tmp_path):
                 break
             time.sleep(0.1)
         assert lk["by_name"]["project"] == "LEVEL - I64" and len(lk["by_name"]["matches"]) == 2
-        assert c.get(f"/api/jobs/{b['id']}/preview").json()["kind"] == "none"
+        # dos archivos distintos con ese nombre: se enseña uno como "posible" y se puede confirmar
+        pv = c.get(f"/api/jobs/{b['id']}/preview").json()
+        assert pv["kind"] == "mesh" and pv["certain"] is False
+        c.post(f"/api/jobs/{b['id']}/link/confirm")
+        assert c.get(f"/api/jobs/{b['id']}/preview").json()["certain"] is True
+        assert c.get(f"/api/jobs/{b['id']}/events").json()[0]["action"] == "pieza confirmada"
 
 
 def test_settings(cfg):
@@ -384,6 +391,16 @@ def _fake_preform(calls):
                 {"id": "Form4L-FuturisticHawk", "product_name": "Form 4L", "status": "Not ready", "is_connected": True,
                  "connection_type": "WIFI", "ip_address": "192.168.0.29", "is_remote_print_enabled": True,
                  "ready_to_print_now": False, "tank_material_code": "FLGPBK05", "firmware_version": "1.17.1"}]})
+        if path == "/load-form/":
+            return httpx.Response(200, json={"id": "sc2", "layer_count": 100, "material_usage": {"volume_ml": 11.4},
+                                             "scene_settings": {"machine_type": "FRML-4-0", "material_code": "FLGPGR05",
+                                                                "layer_thickness_mm": "0.1", "print_setting": "DEFAULT"}})
+        if path == "/scene/sc2/estimate-print-time/":
+            return httpx.Response(200, json={"total_print_time_s": 3600})
+        if path == "/scene/sc2/save-screenshot/":
+            from pathlib import Path as _P
+            _P(body["file"]).write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            return httpx.Response(200)
         return httpx.Response(200)  # auto-orient, auto-support, auto-layout, save-form, discover, delete
     return handler
 
@@ -423,3 +440,24 @@ def test_stl_to_form4l_dry_run(cfg, monkeypatch):
         assert c.get("/api/jobs/{}/events".format(job["id"])).json()[0]["action"] == "laminado"
         st = c.get("/api/printers/form4l/status").json()
         assert st["online"] and st["status"] == "Not ready"
+
+
+def test_form_preview_image(cfg, monkeypatch):
+    import httpx
+    calls = []
+    real = httpx.Client
+    monkeypatch.setattr("printflow.integrations.formlabs.httpx.Client",
+                        lambda base_url, timeout: real(base_url=base_url, transport=httpx.MockTransport(_fake_preform(calls))))
+    cfg.formlabs["enabled"] = True
+    with TestClient(create_app(cfg, start_watcher=False)) as c:
+        up = _upload(c, "KEYA_11.40ml_261109.form", b"FORMDATA").json()
+        job = c.post(f"/api/uploads/{up['token']}/confirm",
+                     json={"project": "KEYA", "printer_id": "form4l", "material": "Grey V5"}).json()["job"]
+        assert job["volume_ml"] == 11.4 and job["est_time_s"] == 3600 and job["material_profile"] == "FLGPGR05"
+        pv = c.get(f"/api/jobs/{job['id']}/preview").json()
+        assert pv["kind"] == "image" and pv["printer"] == "Form 4L" and pv["technology"] == "resin"
+        r = c.get(f"/api/jobs/{job['id']}/render.png")
+        assert r.status_code == 200 and r.content.startswith(b"\x89PNG")
+        shot = next(b for m, p, b in calls if p.endswith("save-screenshot/"))
+        assert shot["view_type"] == "FULL_PLATFORM_WIDTH"
+        assert not any("/print/" in p for _, p, _ in calls)

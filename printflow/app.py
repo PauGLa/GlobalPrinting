@@ -26,7 +26,7 @@ from .config import Config, load_config
 from .db import DB, MESH_TYPES, PRIORITIES, QUALITIES, STATUSES, SUPPORTS
 from .excel_mirror import ExcelMirror
 from .ingest import Ingestor
-from .linked import (VIEWABLE, ProjectIndex, best_match, candidates, drive_root, name_matches, project_dir,
+from .linked import (VIEWABLE, ProjectIndex, best_guess, best_match, candidates, drive_root, name_matches, project_dir,
                      resolve_route)
 from .linked import _norm as _norm_name
 from .parsers import supported_extensions
@@ -336,24 +336,51 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
 
     @app.get("/api/jobs/{job_id}/preview")
     def preview(job_id: int):
-        """Qué puede mostrar el visor para este trabajo."""
+        """Qué puede mostrar el visor para este trabajo (y en qué impresora está)."""
         j = _job(job_id)
-        if j["file_type"] == "excel" and not j.get("linked_path"):
+        if j["file_type"] == "excel" and (not j.get("linked_path") or not j.get("link_certain")):
             _auto_link(j)
             j = _job(job_id)
         p = cfg.printer(j["printer_id"]) or {}
         path, ft, _ = _view_file(j)
         if path is not None and not path.exists():
             ft = None
-        kind = "toolpath" if ft == "gcode" else "mesh" if ft in ("stl", "3mf") else "none"
+        kind = ("toolpath" if ft == "gcode" else "mesh" if ft in ("stl", "3mf")
+                else "image" if ft == "form" and cfg.formlabs.get("enabled") else "none")
         note = None
         if kind == "none":
-            note = ("Impresión del Excel antiguo: no se ha encontrado la pieza en el Drive. "
-                    "Elige el archivo en la ficha (Pieza en el Drive)." if j["file_type"] == "excel"
-                    else "Los .form solo se pueden ver en PreForm por ahora")
+            if j["file_type"] == "excel":
+                note = ("Impresión del Excel antiguo: no se ha encontrado ninguna pieza en el Drive"
+                        + ("" if j.get("source_path") else " (la fila no tiene ruta)") + ". Puedes elegirla en la ficha.")
+            elif ft == "form":
+                note = "Para ver los .form hace falta PreForm Server (formlabs.enabled)"
+            else:
+                note = "No hay vista para este archivo"
         return {"kind": kind, "bed": p.get("bed") or [300, 300, 300], "printer": p.get("name"),
-                "technology": j["technology"], "placement": j.get("placement"),
-                "editable": kind == "mesh", "file": path.name if path and kind != "none" else None, "note": note}
+                "printer_id": p.get("id"), "connector": p.get("connector"), "technology": j["technology"] or p.get("technology"),
+                "material": j.get("material"), "placement": j.get("placement"),
+                "editable": kind == "mesh", "file": path.name if path and kind != "none" else None,
+                "certain": bool(j.get("link_certain")) if j["file_type"] == "excel" else True,
+                "excel": j["file_type"] == "excel", "note": note}
+
+    @app.get("/api/jobs/{job_id}/render.png")
+    def render_png(job_id: int):
+        """Imagen de un .form hecha por PreForm Server (la pieza sobre la plataforma de la Form)."""
+        from .integrations.formlabs import FormlabsError
+        path, ft, key = _view_file(_job(job_id))
+        if ft != "form" or not path:
+            raise HTTPException(400, "Solo para .form")
+        try:
+            mtime = int(path.stat().st_mtime)
+        except OSError:
+            raise HTTPException(404, "No se encuentra el .form")
+        cache = cfg.data_dir / "previews" / f"{key}-{mtime}.png"
+        if not cache.exists():
+            try:
+                _formlabs().screenshot_form(path, cache)
+            except FormlabsError as e:
+                raise HTTPException(502, str(e))
+        return FileResponse(cache, media_type="image/png")
 
     @app.get("/api/jobs/{job_id}/toolpath.json")
     def toolpath(job_id: int):
@@ -395,27 +422,33 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         return {"project": pd.name, "building": files is None,
                 "matches": name_matches(pd, files, j["name"], root) if files is not None else []}
 
-    def _set_link(j: dict, path: Path, how: str, who: str | None) -> None:
+    def _set_link(j: dict, path: Path, how: str, who: str | None, certain: bool = True) -> None:
         root = _root()
         try:
             shown = path.resolve().relative_to(root.resolve()).as_posix()
         except (ValueError, AttributeError, OSError):
             shown = str(path)
-        db.update(j["id"], {"linked_path": str(path), "placement": None})
+        db.update(j["id"], {"linked_path": str(path), "placement": None, "link_certain": 1 if certain else 0})
         db.log(j["id"], "vinculado", who, {"archivo": shown, "cómo": how})
 
     def _auto_link(j: dict, wait: float = 0) -> None:
+        """Busca la pieza de una fila del Excel. Primero lo seguro (mismo nombre); si no hay, la más
+        parecida, que se enseña marcada como "posible" hasta que alguien la confirme."""
         root = _root()
-        folder = _route_folder(j)
-        if folder and (best := best_match(candidates(folder, j["name"], root))):
-            return _set_link(j, root / best["key"], "misma carpeta que la ruta del Excel", "PrintFlow")
-        # La ruta no existe o no tiene ningún archivo con ese nombre: se busca por nombre en el proyecto,
-        # y solo se vincula si es seguro (nombre idéntico, no genérico, y un único archivo).
-        if len(_norm_name(j["name"])) < 6:
+        if not root:
             return
-        found = _by_name(j, wait)
+        folder = _route_folder(j)
+        cands = candidates(folder, j["name"], root) if folder else []
+        if (best := best_match(cands)):
+            return _set_link(j, root / best["key"], "misma carpeta que la ruta del Excel", "PrintFlow", certain=True)
+        found = _by_name(j, wait) if len(_norm_name(j["name"])) >= 6 else {"matches": [], "building": False}
         if (best := best_match(found["matches"])):
-            _set_link(j, root / best["key"], "mismo nombre en el proyecto", "PrintFlow")
+            return _set_link(j, root / best["key"], "mismo nombre en el proyecto", "PrintFlow", certain=True)
+        if j.get("linked_path"):
+            return  # ya tiene una posible: no se cambia por otra posible
+        guess = (best_guess(cands) or best_guess(found["matches"], 50) or best_guess(cands, 0))
+        if guess:
+            _set_link(j, root / guess["key"], "la más parecida (sin confirmar)", "PrintFlow", certain=False)
 
     @app.get("/api/jobs/{job_id}/linked")
     def linked(job_id: int):
@@ -423,7 +456,7 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         folder = _route_folder(j)
         root = _root()
         return {"route": j.get("source_path"), "folder": str(folder) if folder else None,
-                "drive": bool(root), "linked": j.get("linked_path"),
+                "drive": bool(root), "linked": j.get("linked_path"), "certain": bool(j.get("link_certain")),
                 "candidates": candidates(folder, j["name"], root)[:40] if folder else [],
                 "by_name": _by_name(j) if j["file_type"] == "excel" else None}
 
@@ -434,7 +467,7 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
             raise HTTPException(400, "Solo para impresiones del Excel antiguo")
         who = unquote(x_user) if x_user else None
         if not body.key:
-            db.update(job_id, {"linked_path": None, "placement": None})
+            db.update(job_id, {"linked_path": None, "placement": None, "link_certain": None})
             db.log(job_id, "desvinculado", who)
             return _job(job_id)
         root = _root()
@@ -445,6 +478,16 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         if root not in path.parents or not path.is_file() or path.suffix.lower() not in VIEWABLE:
             raise HTTPException(400, "Archivo no válido")
         _set_link(j, path, "elegido a mano", who)
+        return _job(job_id)
+
+    @app.post("/api/jobs/{job_id}/link/confirm")
+    def link_confirm(job_id: int, x_user: str | None = Header(default=None)):
+        j = _job(job_id)
+        if not j.get("linked_path"):
+            raise HTTPException(400, "No hay pieza vinculada")
+        db.update(job_id, {"link_certain": 1})
+        db.log(job_id, "pieza confirmada", unquote(x_user) if x_user else None,
+               {"archivo": Path(j["linked_path"]).name})
         return _job(job_id)
 
     # ---- Laminar con el slicer real (PreForm) y comprobar la impresora. Nunca imprime. ----

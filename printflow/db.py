@@ -74,6 +74,7 @@ CREATE INDEX IF NOT EXISTS ix_jobs_status ON jobs(status);
 MIGRATIONS = [("quality", "TEXT"), ("supports", "TEXT"), ("placement", "TEXT"),
               ("material_price", "REAL"),  # €/kg o €/l fijado (p. ej. el que aplicó el Excel antiguo)
               ("linked_path", "TEXT"),
+              ("link_certain", "INTEGER"),  # 1 = pieza segura/confirmada, 0 = la más parecida (por confirmar)
               ("prepared_path", "TEXT"),    # .form/.gcode laminado por el slicer real, listo para enviar
               ("prepare_state", "TEXT")]    # JSON: estado del laminado (paso, error, informe)     # archivo de la pieza en el Drive (filas del Excel)
 QUALITIES = ("rigida", "estandar", "rapida", "flexible")

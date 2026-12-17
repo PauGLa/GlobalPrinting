@@ -9,12 +9,69 @@ let state = null;
 
 function el(id) { return document.getElementById(id); }
 
+// ---- La impresora, para saber siempre dónde estás ----
+const PRINTER_COLOR = { resin: 0xff8a1f, fdm: 0x9aa0aa };
+export function printerSvg(tech) {
+  if (tech === "resin")  // Form: base, tapa naranja translúcida y plataforma
+    return `<svg viewBox="0 0 64 72" width="56" height="62"><rect x="8" y="50" width="48" height="16" rx="2" fill="#3a3a40"/>
+      <rect x="12" y="8" width="40" height="44" rx="3" fill="#ff8a1f" opacity=".55" stroke="#ff8a1f"/>
+      <rect x="20" y="16" width="24" height="4" fill="#d4d4d8"/><rect x="31" y="10" width="2" height="8" fill="#d4d4d8"/>
+      <rect x="18" y="46" width="28" height="4" fill="#71717a"/></svg>`;
+  return `<svg viewBox="0 0 64 72" width="56" height="62"><rect x="8" y="6" width="4" height="60" fill="#a1a1aa"/>
+    <rect x="52" y="6" width="4" height="60" fill="#a1a1aa"/><rect x="8" y="6" width="48" height="4" fill="#a1a1aa"/>
+    <rect x="8" y="28" width="48" height="3" fill="#d4d4d8"/><path d="M30 31h6l-3 6z" fill="#ff5a4e"/>
+    <rect x="12" y="54" width="40" height="4" fill="#71717a"/><rect x="6" y="64" width="52" height="4" fill="#3a3a40"/></svg>`;
+}
+
+function labelPlane(text, sub, width) {  // nombre de la impresora "pintado" delante de la cama
+  const c = document.createElement("canvas"); c.width = 1024; c.height = 160;
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff"; g.font = "600 72px Inter, Segoe UI, sans-serif"; g.fillText(text, 8, 78);
+  g.fillStyle = "#a1a1aa"; g.font = "400 40px Inter, Segoe UI, sans-serif"; g.fillText(sub, 8, 138);
+  const tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
+  const w = Math.min(width, 420), m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 160 / 1024),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  return m;
+}
+
+function dressPrinter(scene, info) {  // un esbozo de la máquina alrededor del volumen
+  const [w, d, h] = info.bed, tech = info.technology;
+  // estructura semitransparente: se ve la máquina pero nunca tapa la pieza
+  const mat = new THREE.MeshStandardMaterial({ color: PRINTER_COLOR[tech] || 0x9aa0aa, roughness: .6, transparent: true, opacity: .22, depthWrite: false });
+  if (tech === "resin") {
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(w * 1.15, d * 1.3, h * 1.05),
+      new THREE.MeshStandardMaterial({ color: 0xff8a1f, transparent: true, opacity: .10, depthWrite: false }));
+    cover.position.set(w / 2, d / 2, h * 1.05 / 2); scene.add(cover);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(cover.geometry), new THREE.LineBasicMaterial({ color: 0xff8a1f }));
+    edges.position.copy(cover.position); scene.add(edges);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w * 1.25, d * 1.4, 18), new THREE.MeshStandardMaterial({ color: 0x2a2a30 }));
+    base.position.set(w / 2, d / 2, -10); scene.add(base);
+  } else {
+    const t = Math.max(5, Math.min(w, d) * .015);
+    for (const [x, y] of [[-t, -t], [w + t, -t], [-t, d + t], [w + t, d + t]]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(t, t, h + t), mat); post.position.set(x, y, (h + t) / 2); scene.add(post);
+    }
+    for (const y of [-t, d + t]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(w + 3 * t, t, t), mat); bar.position.set(w / 2, y, h + t); scene.add(bar); }
+    const gantry = new THREE.Mesh(new THREE.BoxGeometry(t * .8, d + 2 * t, t * .8), mat); gantry.position.set(w * .2, d / 2, h * .55); scene.add(gantry);
+  }
+  const lab = labelPlane(info.printer || "Sin impresora", `${info.technology === "resin" ? "Resina" : "FDM"} · ${info.bed.join(" × ")} mm`, w);
+  lab.position.set(lab.geometry.parameters.width / 2, -Math.max(20, d * .08), 0.5); scene.add(lab);
+}
+
+function overlay(container, info) {
+  const o = document.createElement("div");
+  o.className = "v-printer";
+  o.innerHTML = `${printerSvg(info.technology)}<div><div class="v-pname">${info.printer || "Sin impresora asignada"}</div>
+    <div class="v-pmeta">${info.technology === "resin" ? "Resina" : info.technology === "fdm" ? "Filamento" : ""} · ${info.bed.join(" × ")} mm${info.material ? " · " + info.material : ""}</div></div>`;
+  container.appendChild(o);
+}
+
 function makeScene(container, bed) {
   const [w, d, h] = bed;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(container.clientWidth, container.clientHeight);
-  renderer.setClearColor(0x07090d);
+  renderer.setClearColor(0x0e0e10);
   container.innerHTML = "";
   container.appendChild(renderer.domElement);
 
@@ -35,7 +92,7 @@ function makeScene(container, bed) {
 
   // Cama
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
-    new THREE.MeshStandardMaterial({ color: 0x141b26, roughness: 0.9 }));
+    new THREE.MeshStandardMaterial({ color: 0x232328, roughness: 0.9 }));
   plate.position.set(w / 2, d / 2, -0.05);
   scene.add(plate);
   const step = size > 500 ? 50 : 10;
@@ -44,10 +101,10 @@ function makeScene(container, bed) {
   for (let y = 0; y <= d + 0.01; y += step) grid.push(0, y, 0, w, y, 0);
   const gridGeo = new THREE.BufferGeometry();
   gridGeo.setAttribute("position", new THREE.Float32BufferAttribute(grid, 3));
-  scene.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: 0x1f2836 })));
+  scene.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: 0x34343b })));
   // Volumen
   const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w, d, h)),
-    new THREE.LineBasicMaterial({ color: 0x24324a }));
+    new THREE.LineBasicMaterial({ color: 0x4a4a52 }));
   box.position.set(w / 2, d / 2, h / 2);
   scene.add(box);
 
@@ -178,11 +235,18 @@ export async function openViewer(jobId, title) {
   el("v-layer").hidden = true; el("v-layer-label").textContent = "";
   el("v-edit").hidden = true; el("v-status").textContent = "";
   el("viewer").showModal();
-  if (info.kind === "none") {
-    el("v-canvas").innerHTML = `<div class="v-empty">${info.note || "No hay vista para este archivo."}</div>`;
+  const host = el("v-canvas");
+  if (info.kind === "none" || info.kind === "image") {
+    host.innerHTML = info.kind === "image"
+      ? `<div class="v-image"><img src="/api/jobs/${jobId}/render.png" alt=""><div class="muted v-img-note">Vista de PreForm (archivo .form)</div></div>`
+      : `<div class="v-empty">${info.note || "No hay vista para este archivo."}</div>`;
+    if (info.kind === "image") host.querySelector("img").onerror = () => { el("v-status").textContent = "PreForm no ha podido generar la imagen"; };
+    overlay(host, info); confirmBar(host, jobId, info);
     return;
   }
-  const ctx = makeScene(el("v-canvas"), info.bed);
+  const ctx = makeScene(host, info.bed);
+  dressPrinter(ctx.scene, info);
+  overlay(host, info); confirmBar(host, jobId, info);
   state = ctx;
   try {
     if (info.kind === "toolpath") await showToolpath(ctx, jobId);
@@ -190,6 +254,18 @@ export async function openViewer(jobId, title) {
   } catch (e) {
     el("v-status").textContent = "No se pudo cargar la vista: " + e.message;
   }
+}
+
+function confirmBar(host, jobId, info) {  // pieza "posible": pedir que alguien la confirme
+  if (!info.excel || info.certain || info.kind === "none") return;
+  const b = document.createElement("div");
+  b.className = "v-confirm";
+  b.innerHTML = `<span>Pieza <b>posible</b>: es el archivo del Drive que más se parece (${info.file}). ¿Es esta?</span>
+    <button class="primary" data-a="ok">Sí, es esta</button><button data-a="other">Elegir otra</button>`;
+  b.onclick = async e => { const a = e.target.dataset.a; if (!a) return;
+    if (a === "ok") { await fetch(`/api/jobs/${jobId}/link/confirm`, {method: "POST", headers: {"X-User": encodeURIComponent(document.getElementById("who")?.value || "")}}); b.remove(); }
+    else { el("viewer").close(); window.openJob?.(jobId); } };
+  host.appendChild(b);
 }
 
 export function closeViewer() {

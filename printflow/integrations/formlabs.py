@@ -163,6 +163,27 @@ class FormlabsClient:
                 "problems": problems, "form": str(out_form) if out_form else None,
                 "model": (imp.get("name") if isinstance(imp, dict) else None)}
 
+    # ---- imagen de un .form (para el visor) ----
+    def screenshot_form(self, form: Path, out_png: Path, size: int = 1100) -> Path:
+        """PreForm abre el .form y hace una foto de la pieza sobre la plataforma de su impresora."""
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        with _LOCK:
+            scene = self._req("POST", "/load-form/", json={"file": str(Path(form).resolve())})
+            sid = scene.get("id")
+            body = {"file": str(out_png.resolve()), "view_type": "FULL_PLATFORM_WIDTH",
+                    "image_size_px": size, "crop_to_models": False}
+            try:
+                self._req("POST", f"/scene/{sid}/save-screenshot/" if sid else "/scene/save-screenshot/", json=body)
+            finally:
+                if sid:
+                    try:
+                        self.http.delete(f"/scene/{sid}/", timeout=10)
+                    except httpx.HTTPError:
+                        pass
+        if not out_png.exists():
+            raise FormlabsError("PreForm no ha generado la imagen")
+        return out_png
+
     # ---- impresoras ----
     def device(self, ip: str, discover: bool = True) -> dict | None:
         if discover:

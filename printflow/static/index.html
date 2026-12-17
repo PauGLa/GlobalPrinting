@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#001a4d">
+<meta name="theme-color" content="#18181b">
 <link rel="stylesheet" href="/vendor/fonts/fonts.css">
 <title>PrintFlow</title>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -11,14 +11,14 @@
 <script type="importmap">{"imports": {"three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/"}}</script>
 <style>
   :root {
-    /* Estilo JDI (Jungle Design Industries): azul marino, crema, Garamond + rótulos espaciados */
-    --bg:#00122f; --panel:#001a4d; --panel2:#062459; --line:#22396b; --ink:#f3f0ec; --muted:#a7b0c6;
-    --blue:#f3f0ec; --blue2:#f3f0ec; --blue-soft:#0d2d66; --coral:#ff5a4e;
-    --ok:#7fc8a0; --warn:#f2c46d; --bad:#ff6f61;
-    --serif:"EB Garamond", Garamond, Georgia, serif; --label:"Archivo", "Helvetica Neue", Arial, sans-serif;
+    /* Estilo JDI en oscuro: negro-gris, letra blanca, Inter (muy legible); "JDI." en Garamond */
+    --bg:#0e0e10; --panel:#18181b; --panel2:#222226; --line:#2f2f35; --ink:#ffffff; --muted:#a1a1aa;
+    --blue:#ffffff; --blue2:#ffffff; --blue-soft:#2a2a30; --coral:#ff5a4e;
+    --ok:#6fcf97; --warn:#f2c46d; --bad:#ff6f61;
+    --serif:"EB Garamond", Garamond, Georgia, serif; --sans:"Inter", "Segoe UI", system-ui, sans-serif; --label:var(--sans);
   }
   * { box-sizing:border-box; }
-  html, body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 var(--serif); font-variant-numeric:lining-nums; }
+  html, body { margin:0; background:var(--bg); color:var(--ink); font:14.5px/1.45 var(--sans); font-variant-numeric:tabular-nums; }
   button, input, select, textarea { font:inherit; color:inherit; }
   input, select, textarea { width:100%; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:9px 10px; outline:none; }
   input:focus, select:focus, textarea:focus { border-color:var(--blue); }
@@ -148,37 +148,37 @@
 
   /* ---------- Estilo JDI ---------- */
   input, select, textarea, button, .dlg-body, .card, .feed { border-radius:2px !important; }
-  input, select, textarea { font-family:var(--serif); font-size:15px; }
+  input, select, textarea { font-family:var(--sans); font-size:14px; }
   .brand { display:flex; align-items:baseline; gap:12px; }
   .brand .jdi { font:400 26px/1 var(--serif); letter-spacing:-.5px; }
-  header h1 { font:italic 400 20px/1 var(--serif); color:var(--muted); letter-spacing:0; }
+  header h1 { font:500 18px/1 var(--sans); color:var(--muted); letter-spacing:0; }
   header h1 span { color:var(--muted); }
   header { background:var(--panel); border-bottom:1px solid var(--line); }
   nav.views button, .tabs button, table.db th, table.set th, .field label, .pgrid label, .fact span, .pill, .group-title .tech,
   .group-title .count, .feed h3, .dlg-foot .hint, .card .sub-label, button.primary, button.ghost, .sub-label {
-    font-family:var(--label); font-stretch:125%; text-transform:uppercase; letter-spacing:.16em; font-size:11px; font-weight:700; }
+    font-family:var(--sans); text-transform:uppercase; letter-spacing:.07em; font-size:11.5px; font-weight:600; }
   button.ghost { color:var(--muted); } button.ghost:hover { color:var(--ink); border-color:transparent; }
   nav.views button { padding:10px 14px; } nav.views button.on { background:transparent; color:var(--ink); box-shadow:inset 0 -2px 0 var(--coral); border-radius:0 !important; }
   .tabs { border-radius:2px; } .tabs button.on { background:var(--blue-soft); }
-  button.primary { background:var(--ink); border-color:var(--ink); color:var(--panel); padding:10px 16px; }
-  button.primary:hover { background:#fff; }
-  button.primary:disabled { background:#1b3366; border-color:#1b3366; color:#6f80a6; }
+  button.primary { background:#fff; border-color:#fff; color:#0e0e10; padding:10px 16px; }
+  button.primary:hover { background:#e4e4e7; }
+  button.primary:disabled { background:#2a2a30; border-color:#2a2a30; color:#71717a; }
   .chips button { border-radius:2px !important; font-size:14px; }
   .chips button.on { background:var(--ink); border-color:var(--ink); color:var(--panel); }
   .hero { background:var(--panel); border:1px solid var(--line); border-radius:2px; }
-  .hero .big { font:400 26px/1.1 var(--serif); } .hero .plus { background:var(--coral); border-radius:50%; color:#fff; }
+  .hero .big { font:600 20px/1.2 var(--sans); } .hero .plus { background:var(--coral); border-radius:50%; color:#fff; }
   .hero:hover, .job:hover, .choice:hover { border-color:var(--muted); }
   .job, .choice, dialog, .tablewrap, .feed, .card, .detected, .fact, .alert, .error, .thumb { border-radius:2px !important; }
-  .job .name, .dlg-head h2, .card h3, .choice b { font-family:var(--serif); font-weight:500; }
-  .dlg-head h2 { font-size:24px; font-weight:400; } .card h3 { font-size:24px; font-weight:400; }
-  .group-title { font:400 22px/1.2 var(--serif); border-bottom:1px solid var(--line); padding-bottom:6px; }
+  .job .name { font-weight:600; }
+  .dlg-head h2 { font-size:19px; font-weight:600; } .card h3 { font-size:18px; font-weight:600; }
+  .group-title { font:600 17px/1.2 var(--sans); border-bottom:1px solid var(--line); padding-bottom:6px; }
   .choice.main { background:var(--ink); color:var(--panel); border-color:var(--ink); }
   .detected { background:var(--blue-soft); border-color:var(--line); }
   .pill { border-radius:2px; padding:3px 8px; font-size:10px; }
-  .st-imprimiendo,.st-en_cola,.st-laminando { color:#9cc3ff; background:#0d2d66; }
+  .st-imprimiendo,.st-en_cola,.st-laminando { color:#93c5fd; background:#1e2a3d; }
   .cost, .b { font-weight:700; }
   /* Registro: líneas de separación y negritas */
-  table.db { font-size:14.5px; } table.db td { max-width:210px; }
+  table.db { font-size:13.5px; } table.db td { max-width:210px; }
   button.danger, button.ghost.danger { color:var(--coral); }
   table.db th { background:var(--panel); border-bottom:1px solid var(--muted); }
   table.db td { border-top:none; border-bottom:1px solid var(--line); padding:9px 10px; }
@@ -187,10 +187,18 @@
   table.db tr:hover td { background:var(--blue-soft); }
   table.db tfoot td { background:var(--panel); border-top:1px solid var(--muted); }
   table.db td.b { color:#fff; }
-  .ev { border-left-color:var(--line); } .ev.estado { border-color:#9cc3ff; } .ev.creado { border-color:var(--ok); } .ev.borrado { border-color:var(--bad); }
+  .ev { border-left-color:var(--line); } .ev.estado { border-color:#93c5fd; } .ev.creado { border-color:var(--ok); } .ev.borrado { border-color:var(--bad); }
   a { color:var(--ink); }
-  #dropzone { background:rgba(0,18,47,.9); border-color:var(--coral); color:var(--ink); font-family:var(--serif); font-size:30px; }
-  #v-canvas { background:#00122f; }
+  #dropzone { background:rgba(14,14,16,.92); border-color:var(--coral); color:var(--ink); font-size:26px; }
+  #v-canvas { background:#0e0e10; }
+  .v-printer { position:absolute; top:12px; left:12px; display:flex; gap:12px; align-items:center; background:rgba(24,24,27,.88);
+    border:1px solid var(--line); padding:8px 14px 8px 8px; border-radius:4px; pointer-events:none; }
+  .v-pname { font-size:18px; font-weight:700; } .v-pmeta { color:var(--muted); font-size:12.5px; }
+  .v-confirm { position:absolute; left:12px; right:12px; bottom:12px; display:flex; gap:10px; align-items:center; background:rgba(42,33,14,.95);
+    border:1px solid #6b5520; color:#f5d98b; padding:10px 12px; border-radius:4px; }
+  .v-confirm span { flex:1; }
+  .v-image { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; }
+  .v-image img { max-width:100%; max-height:calc(100% - 30px); object-fit:contain; }
 </style>
 </head>
 <body>
@@ -542,6 +550,7 @@ $("#up-ok").onclick = async () => {
 };
 
 // ---------- Ficha ----------
+window.openJob = id => openJob(id);
 async function openJob(id) {
   const j = JOB = await (await fetch(`/api/jobs/${id}`)).json();
   $("#d-thumb").src = j.thumbnail ? `/api/jobs/${id}/thumbnail` : "/icon-192.png";
@@ -625,7 +634,7 @@ async function loadLinked(id, tries = 0) {
   const kb = n => n > 1e6 ? (n/1e6).toFixed(1) + " MB" : Math.round(n/1e3) + " KB";
   const list = (items, showPath) => `<div class="cands">` + items.map(c =>
     `<button class="ghost ${cur === c.name ? "on" : ""}" data-key="${esc(c.key)}">${c.score === 100 ? '<span class="tag">mismo nombre</span>' : ""}<span>${esc(showPath ? c.rel : c.rel)}</span><span class="muted" style="margin-left:auto">${kb(c.size)}</span></button>`).join("") + `</div>`;
-  let html = cur ? `<div style="font-size:12px;margin-bottom:6px">✓ En el visor 3D: <b>${esc(cur)}</b></div>` : "";
+  let html = cur ? `<div style="font-size:12px;margin-bottom:6px">${d.certain ? "✓ En el visor 3D" : "⚠ Posible (sin confirmar)"}: <b>${esc(cur)}</b>${d.certain ? "" : ' <button class="ghost" id="d-link-ok" style="padding:2px 8px">Confirmar</button>'}</div>` : "";
   if (d.folder && d.candidates.length) {
     html += `<div style="font-size:12px;margin:4px 0" title="${esc(d.folder)}">En la carpeta de la ruta (${d.candidates.length}):</div>` + list(d.candidates);
   } else {
@@ -640,7 +649,9 @@ async function loadLinked(id, tries = 0) {
   box.innerHTML = html;
   if (bn && bn.building && tries < 100) setTimeout(() => loadLinked(id, tries + 1), 3000);
 }
-$("#d-link").onclick = async e => { const b = e.target.closest("button[data-key]"); if (!b) return;
+$("#d-link").onclick = async e => {
+  if (e.target.id === "d-link-ok") { await fetch(`/api/jobs/${JOB.id}/link/confirm`, {method:"POST", headers:userHeaders()}); loadLinked(JOB.id); return; }
+  const b = e.target.closest("button[data-key]"); if (!b) return;
   const r = await fetch(`/api/jobs/${JOB.id}/link`, {method:"POST", headers:userHeaders({"Content-Type":"application/json"}), body:JSON.stringify({key: b.dataset.key})});
   if (!r.ok) { alert((await r.json()).detail); return; }
   const v = await import("/viewer.js"); $("#dlg").close(); v.openViewer(JOB.id, JOB.name); };

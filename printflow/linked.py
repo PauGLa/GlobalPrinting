@@ -12,7 +12,8 @@ import threading
 import time
 from pathlib import Path, PureWindowsPath
 
-VIEWABLE = {".stl": "stl", ".3mf": "3mf", ".gcode": "gcode"}
+VIEWABLE = {".stl": "stl", ".3mf": "3mf", ".gcode": "gcode", ".form": "form"}  # .form: imagen de PreForm
+TYPE_RANK = {"stl": 0, "3mf": 0, "gcode": 1, "form": 2}  # preferencia para enseñar en 3D
 MAX_DEPTH = 2          # carpeta de la ruta + 2 niveles por debajo
 MAX_FILES = 3000       # el Drive puede ser lento: no recorrer carpetas enormes
 CACHE_S = 600          # el listado de una carpeta se reutiliza 10 min (abrir la ficha no vuelve a recorrerla)
@@ -77,8 +78,14 @@ def candidates(folder: Path, name: str, root: Path | None = None) -> list[dict]:
             continue
         out.append({"rel": f.relative_to(base).as_posix(), "name": f.name, "type": VIEWABLE[f.suffix.lower()],
                     "size": size, "score": score(name, f.stem), "key": _key(f, root)})
-    out.sort(key=lambda c: (-c["score"], c["type"] == "gcode", c["rel"].count("/"), c["name"].lower()))
+    out.sort(key=lambda c: (-c["score"], TYPE_RANK[c["type"]], c["rel"].count("/"), c["name"].lower()))
     return out
+
+
+def best_guess(cands: list[dict], min_score: int = 1) -> dict | None:
+    """La más parecida aunque no sea segura (se enseña marcada como "posible")."""
+    good = [c for c in cands if c["score"] >= min_score]
+    return good[0] if good else None
 
 
 def _scan(folder: Path) -> list[Path]:
@@ -121,12 +128,12 @@ def best_match(cands: list[dict]) -> dict | None:
     top = [c for c in cands if c["score"] == 100]
     if not top:
         return None
-    meshes = [c for c in top if c["type"] != "gcode"] or top
+    meshes = [c for c in top if c["type"] in ("stl", "3mf")] or [c for c in top if c["type"] == "gcode"] or top
     by_type = {}
     for c in meshes:
         by_type.setdefault(c["type"], set()).add(c["size"])
     if all(len(sizes) == 1 for sizes in by_type.values()):
-        return sorted(meshes, key=lambda c: (c["rel"].count("/"), c["rel"]))[0]
+        return sorted(meshes, key=lambda c: (TYPE_RANK[c["type"]], c["rel"].count("/"), c["rel"]))[0]
     return None  # mismo nombre pero archivos distintos: que elija una persona
 
 
@@ -253,5 +260,5 @@ def name_matches(folder: Path, files: list[dict], name: str, root: Path | None, 
         if sc >= min_score:
             out.append({"rel": rel, "name": rel.rsplit("/", 1)[-1], "type": VIEWABLE[Path(rel).suffix.lower()],
                         "size": f["size"], "score": sc, "key": _key(folder / rel, root)})
-    out.sort(key=lambda c: (-c["score"], c["type"] == "gcode", c["rel"].count("/"), c["rel"].lower()))
+    out.sort(key=lambda c: (-c["score"], TYPE_RANK[c["type"]], c["rel"].count("/"), c["rel"].lower()))
     return out
