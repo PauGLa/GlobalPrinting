@@ -38,7 +38,8 @@ materials:
   - {name: TPU, technology: fdm, type: TPU, price: 96.79, density: 1.21}
   - {name: Grey, technology: resin, type: Grey, price: 163.35}
   - {name: Black, technology: resin, type: Black, price: 163.35}
-  - {name: Black V5, technology: resin, type: Black V5, price: null}
+  - {name: Black V5, technology: resin, type: Black V5, price: 163.35}   # como Grey/Black (decidido 17/12/2026)
+  - {name: Grey V5, technology: resin, type: Grey V5, price: 163.35}
   - {name: White, technology: resin, type: White, price: 163.35}
   - {name: Clear, technology: resin, type: Clear, price: 211.75}
   - {name: Clear V5, technology: resin, type: Clear V5, price: 180.29}
