@@ -6,8 +6,8 @@ la app saca los datos, calcula el coste, lo guarda en la base de datos y lo mand
 Se ejecuta en un PC de la oficina y todo el mundo entra desde el navegador (red local).
 
 ## Plan
-1. **Inventario y archivos de muestra**: qué se puede automatizar en cada impresora, archivo de configuración. (en curso)
-2. **Núcleo**: web local (Python + FastAPI + SQLite), zona para soltar archivos y carpeta vigilada,
+1. **Inventario y archivos de muestra**: qué se puede automatizar en cada impresora, archivo de configuración. (hecho)
+2. **Núcleo** (en curso): web local (Python + FastAPI + SQLite), zona para soltar archivos y carpeta vigilada,
    lectores de `.gcode` (familia Orca: Creality Print, ElegooSlicer, Artillery Studio; Cura) y `.form` (PreForm),
    base de datos, tabla con filtros, cálculo de coste.
    Incluye el **motor de laminado** (OrcaSlicer por línea de comandos para FDM, Formlabs Local API para resina),
@@ -20,3 +20,25 @@ Se ejecuta en un PC de la oficina y todo el mundo entra desde el navegador (red 
 4. **Presupuestos y puesta en marcha**: PDF/CSV, servicio en el PC de la oficina, guía para el equipo.
 
 Ver [docs/impresoras.md](docs/impresoras.md) y [config.example.yaml](config.example.yaml).
+
+## Cómo arrancarlo (Windows)
+1. Instala Python 3.11 o superior desde python.org (marca "Add Python to PATH").
+2. Descarga este repositorio (GitHub Desktop) y copia `config.example.yaml` como `config.yaml` con las IPs reales.
+3. Doble clic en `iniciar.bat`. La primera vez instala lo necesario.
+4. Abre `http://localhost:8080` en ese PC, o `http://IP-DEL-PC:8080` desde cualquier ordenador de la oficina.
+
+Archivos que se dejen en la carpeta `entrada/` se importan solos y pasan a `entrada/importados/`.
+
+## Qué hace ya
+- Lee `.gcode` (ElegooSlicer, Creality Print, OrcaSlicer, Cura), `.3mf` (familia Orca y Cura), `.form` (PreForm) y `.stl`.
+- Detecta impresora y material, calcula el coste como el Excel (material + amortización 2x + mano de obra 80 €/h,
+  más energía, fallo y margen configurables), avisa de duplicados y guarda la miniatura.
+- Web: soltar archivos, tabla con filtros y orden, ficha editable por trabajo, exportar CSV compatible con Excel.
+- Ordena los archivos en `data/files/{proyecto}/{tecnología}/{material}/` (configurable).
+
+## Pruebas
+```
+pip install -r requirements-dev.txt
+PRINTFLOW_SAMPLES=ruta/a/archivos/de/muestra pytest
+```
+Las pruebas con archivos reales se saltan si no están las muestras (no se suben al repositorio).

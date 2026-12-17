@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from datetime import datetime
+from pathlib import Path
+
+STATUSES = ("pendiente", "laminando", "en_cola", "imprimiendo", "hecho", "fallido")
+PRIORITIES = ("Alta", "Mitja", "Baixa")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    created_by TEXT,
+    name TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    file_type TEXT,
+    file_hash TEXT NOT NULL,
+    stored_path TEXT,
+    source_path TEXT,
+    project TEXT,
+    priority TEXT DEFAULT 'Mitja',
+    tags TEXT DEFAULT '',
+    status TEXT DEFAULT 'pendiente',
+    failure_reason TEXT,
+    technology TEXT,
+    slicer TEXT,
+    slicer_version TEXT,
+    printer_model TEXT,
+    printer_id TEXT,
+    material TEXT,
+    material_type TEXT,
+    material_profile TEXT,
+    material_color TEXT,
+    print_profile TEXT,
+    layer_height_mm REAL,
+    nozzle_mm REAL,
+    layers INTEGER,
+    est_time_s REAL,
+    filament_mm REAL,
+    filament_g REAL,
+    volume_ml REAL,
+    sliced INTEGER DEFAULT 0,
+    labor_h REAL DEFAULT 0,
+    cost_material REAL,
+    cost_total REAL,
+    cost_detail TEXT,
+    requested_at TEXT,
+    due_at TEXT,
+    started_at TEXT,
+    finished_at TEXT,
+    thumbnail TEXT,
+    warnings TEXT,
+    notes TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_jobs_hash ON jobs(file_hash);
+CREATE INDEX IF NOT EXISTS ix_jobs_status ON jobs(status);
+"""
+
+FILTERABLE = {"status", "printer_id", "material", "project", "technology", "priority", "slicer", "file_type"}
+SORTABLE = {"id", "created_at", "name", "project", "printer_id", "material", "est_time_s",
+            "filament_g", "volume_ml", "cost_total", "status", "priority", "due_at"}
+
+
+class DB:
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._lock = threading.Lock()
+        with self._lock:
+            self._conn.executescript(SCHEMA)
+            self._conn.execute("PRAGMA journal_mode=WAL")
+
+    def insert(self, row: dict) -> int:
+        row = {**row, "created_at": row.get("created_at") or datetime.now().isoformat(timespec="seconds")}
+        cols = ", ".join(row)
+        qs = ", ".join("?" for _ in row)
+        with self._lock, self._conn:
+            cur = self._conn.execute(f"INSERT INTO jobs ({cols}) VALUES ({qs})", list(row.values()))
+            return cur.lastrowid
+
+    def update(self, job_id: int, fields: dict) -> None:
+        if not fields:
+            return
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        with self._lock, self._conn:
+            self._conn.execute(f"UPDATE jobs SET {sets} WHERE id = ?", [*fields.values(), job_id])
+
+    def get(self, job_id: int) -> dict | None:
+        r = self._conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return _row(r) if r else None
+
+    def find_by_hash(self, file_hash: str) -> list[dict]:
+        return [_row(r) for r in self._conn.execute(
+            "SELECT * FROM jobs WHERE file_hash = ? ORDER BY id", (file_hash,))]
+
+    def delete(self, job_id: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+
+    def list(self, filters: dict | None = None, q: str | None = None, tag: str | None = None,
+             sort: str = "id", desc: bool = True, limit: int = 500, offset: int = 0) -> list[dict]:
+        where, args = [], []
+        for k, v in (filters or {}).items():
+            if k in FILTERABLE and v not in (None, ""):
+                where.append(f"{k} = ?")
+                args.append(v)
+        if q:
+            where.append("(name LIKE ? OR project LIKE ? OR tags LIKE ? OR notes LIKE ?)")
+            args += [f"%{q}%"] * 4
+        if tag:
+            where.append("(',' || tags || ',') LIKE ?")
+            args.append(f"%,{tag},%")
+        sql = "SELECT * FROM jobs"
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sort = sort if sort in SORTABLE else "id"
+        sql += f" ORDER BY {sort} {'DESC' if desc else 'ASC'} LIMIT ? OFFSET ?"
+        return [_row(r) for r in self._conn.execute(sql, [*args, limit, offset])]
+
+    def distinct(self, col: str) -> list[str]:
+        if col not in FILTERABLE:
+            return []
+        return [r[0] for r in self._conn.execute(
+            f"SELECT DISTINCT {col} FROM jobs WHERE {col} IS NOT NULL AND {col} != '' ORDER BY 1")]
+
+
+def _row(r: sqlite3.Row) -> dict:
+    d = dict(r)
+    for k in ("warnings", "cost_detail"):
+        if d.get(k):
+            try:
+                d[k] = json.loads(d[k])
+            except ValueError:
+                pass
+    d["sliced"] = bool(d.get("sliced"))
+    return d

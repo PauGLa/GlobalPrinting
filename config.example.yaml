@@ -1,27 +1,63 @@
 # Copia este archivo como config.yaml y rellena los datos. config.yaml NO se sube a GitHub.
+
 server:
-  host: 0.0.0.0        # accesible desde toda la red de la oficina
+  host: 0.0.0.0              # 0.0.0.0 = accesible desde toda la red de la oficina
   port: 8080
-  watch_folder: C:/PrintFlow/entrada
+  data_dir: ./data           # base de datos, archivos y miniaturas
+  watch_folder: ./entrada    # lo que se deje aquí se importa solo
+  # Estructura de carpetas donde se guardan los archivos. Campos: project, technology, material, printer, year, month
+  folder_pattern: "{project}/{technology}/{material}"
 
 pricing:
   energy_eur_kwh: 0.20
-  labor_eur_h: 25
-  margin_pct: 30
-  failure_pct: 10
+  labor_eur_h: 80            # "cost manipulació" del Excel (80 €/h)
+  amortization_material_factor: 2.0   # "amortització" del Excel = 2 x coste de material
+  margin_pct: 0
+  failure_pct: 0
 
+# Catálogo de materiales (sacado de la hoja Consumibles). price: €/kg (FDM) o €/l (resina).
+# Se elige por el tipo del archivo (PLA, PETG...). Si hay varios del mismo tipo, por color si se parece;
+# si no, el marcado con default: true. Siempre se puede cambiar en la ficha del trabajo.
 materials:
-  - {name: PLA, type: fdm, eur_per_kg: 20, density_g_cm3: 1.24, diameter_mm: 1.75}
-  - {name: PETG, type: fdm, eur_per_kg: 25, density_g_cm3: 1.27, diameter_mm: 1.75}
-  - {name: Grey Resin V4, type: resin, eur_per_l: 165}
+  - {name: PLA Negre, technology: fdm, type: PLA, price: 20.99, color: "#000000", density: 1.24, default: true}
+  - {name: PLA Negre Premium, technology: fdm, type: PLA, price: 36.29, color: "#000000", density: 1.24}
+  - {name: PLA Blanc, technology: fdm, type: PLA, price: 20.99, color: "#FFFFFF", density: 1.24}
+  - {name: PLA Gris, technology: fdm, type: PLA, price: 20.99, color: "#808080", density: 1.24}
+  - {name: PLA Transparent, technology: fdm, type: PLA, price: null, density: 1.24}
+  - {name: PLA FC, technology: fdm, type: PLA, price: 27.99, density: 1.24}
+  - {name: PETG, technology: fdm, type: PETG, price: 19.99, density: 1.27}
+  - {name: TPU, technology: fdm, type: TPU, price: 96.79, density: 1.21}
+  - {name: Grey, technology: resin, type: Grey, price: 163.35}
+  - {name: Black, technology: resin, type: Black, price: 163.35}
+  - {name: Black V5, technology: resin, type: Black V5, price: null}
+  - {name: White, technology: resin, type: White, price: 163.35}
+  - {name: Clear, technology: resin, type: Clear, price: 211.75}
+  - {name: Clear V5, technology: resin, type: Clear V5, price: 180.29}
+  - {name: Draft V2, technology: resin, type: Draft, price: 163.35}
+  - {name: Grey Pro, technology: resin, type: Grey Pro, price: 211.75}
+  - {name: Tough 1500, technology: resin, type: Tough 1500, price: 211.75}
+  - {name: Tough 2000, technology: resin, type: Tough 2000, price: 211.75}
+  - {name: Durable V2, technology: resin, type: Durable, price: 211.75}
+  - {name: Rigid 10K, technology: resin, type: Rigid 10K, price: 240.79}
+  - {name: Rigid 4000, technology: resin, type: Rigid 4000, price: 163.35}
+  - {name: Flexible 80A, technology: resin, type: Flexible 80A, price: 240.79}
+  - {name: Silicone 40A, technology: resin, type: Silicone 40A, price: 410.19}
+  - {name: Elastic 50A, technology: resin, type: Elastic 50A, price: 240.79}
+  - {name: High Temp, technology: resin, type: High Temp, price: 240.79}
+  - {name: Flame Retardant, technology: resin, type: Flame Retardant, price: 301.29}
+  - {name: Biomed Black, technology: resin, type: BioMed Black, price: 361.79}
+  - {name: Biomed White, technology: resin, type: BioMed White, price: 325.49}
 
+# Impresoras. match: textos del archivo (impresora del slicer) que identifican esta máquina.
+# connector: moonraker | formlabs | octoprint | usb_export
 printers:
-  - {id: form2, model: Form 2, connector: formlabs, serial: "", power_w: 65, eur_per_h: 0.5}
-  - {id: form3, model: Form 3, connector: formlabs, serial: "", power_w: 65, eur_per_h: 0.8}
-  - {id: form4l, model: Form 4L, connector: formlabs, serial: "", power_w: 250, eur_per_h: 2.0}
-  - {id: giga, model: OrangeStorm Giga, connector: moonraker, host: 192.168.1.X, power_w: 1000, eur_per_h: 0.6}
-  - {id: k1max, model: K1 Max, connector: moonraker, host: 192.168.1.X, power_w: 350, eur_per_h: 0.4}
-  - {id: x1, model: Sidewinder X1, connector: octoprint, host: 192.168.1.X, api_key: "", power_w: 300, eur_per_h: 0.3}
+  - {id: giga, name: OrangeStorm Giga, technology: fdm, match: [OrangeStorm Giga], connector: moonraker, host: 192.168.X.X, power_w: 1000, eur_per_h: 0}
+  - {id: k1max, name: K1 Max, technology: fdm, match: [K1 Max], connector: moonraker, host: 192.168.X.X, power_w: 350, eur_per_h: 0}
+  - {id: x1, name: Sidewinder X1, technology: fdm, match: [Sidewinder X1, Artillery], connector: usb_export, power_w: 300, eur_per_h: 0}
+  - {id: form4l, name: Form 4L, technology: resin, match: [Form 4L], connector: formlabs, host: 192.168.X.X, power_w: 250, eur_per_h: 0}
+  - {id: form3, name: Form 3, technology: resin, match: [Form 3], connector: formlabs, host: 192.168.X.X, power_w: 65, eur_per_h: 0}
+  - {id: form2, name: Form 2, technology: resin, match: [Form 2], connector: formlabs, host: 192.168.X.X, power_w: 65, eur_per_h: 0}
 
 formlabs:
-  preform_server: http://localhost:44388
+  local_api: http://localhost:44388   # PreForm Server en el PC donde corre PrintFlow
+  enabled: false                      # true cuando PreForm Server esté instalado
