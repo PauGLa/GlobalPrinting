@@ -7,6 +7,7 @@
 <title>PrintFlow</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png">
+<script type="importmap">{"imports": {"three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/"}}</script>
 <style>
   :root {
     --bg:#07090d; --panel:#0e131b; --panel2:#141b26; --line:#1f2836; --ink:#e6edf7; --muted:#8392a7;
@@ -83,6 +84,24 @@
   .error { background:#2e1416; color:var(--bad); border-radius:9px; padding:9px 12px; font-size:13px; }
   .muted { color:var(--muted); }
   a { color:var(--blue2); }
+  .hero { display:flex; align-items:center; gap:18px; background:linear-gradient(90deg,#0f1d33,#0e131b); border:1px solid #1f3a66;
+          border-radius:14px; padding:18px 22px; margin-bottom:16px; cursor:pointer; }
+  .hero:hover { border-color:var(--blue); }
+  .hero .big { font-size:17px; font-weight:600; } .hero .plus { width:46px; height:46px; border-radius:12px; background:var(--blue);
+          display:flex; align-items:center; justify-content:center; font-size:26px; color:#fff; flex:none; }
+  #welcome { width:min(560px,95vw); }
+  .choices { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:8px 20px 20px; }
+  .choice { background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:22px 16px; text-align:left; }
+  .choice:hover { border-color:var(--blue); }
+  .choice.main { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .choice b { display:block; font-size:16px; margin:8px 0 4px; } .choice span { font-size:12px; opacity:.8; }
+  .choice .ico { font-size:26px; }
+  #viewer { width:min(1100px,96vw); }
+  #v-canvas { height:min(62vh,600px); background:#07090d; border-top:1px solid var(--line); border-bottom:1px solid var(--line); position:relative; }
+  .v-empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); }
+  .v-bar { display:flex; gap:10px; align-items:center; padding:12px 20px; flex-wrap:wrap; }
+  #v-edit:not([hidden]) { display:inline-flex; gap:8px; }
+  .v-bar input[type=range] { width:320px; padding:0; accent-color:var(--blue); }
   @media (max-width:860px) { .job { grid-template-columns:48px 1fr 90px; } .job .hide-s { display:none; } }
 </style>
 </head>
@@ -99,6 +118,8 @@
 </header>
 
 <main>
+  <div class="hero" id="hero"><div class="plus">＋</div><div><div class="big">Imprimir un archivo</div>
+    <div class="muted">Haz clic o arrastra aquí un gcode, 3mf, form o STL</div></div></div>
   <div class="toolbar">
     <div class="tabs" id="tabs"></div>
     <input class="search" id="q" placeholder="Buscar pieza o proyecto">
@@ -157,8 +178,31 @@
   <div class="dlg-foot">
     <button class="ghost danger" id="d-delete" style="margin-right:auto">Borrar</button>
     <a id="d-file" class="muted" style="margin-right:8px">Descargar archivo</a>
+    <button id="d-view">Ver en 3D</button>
     <button class="ghost" id="d-close">Cerrar</button>
     <button class="primary" id="d-save">Guardar</button>
+  </div>
+</dialog>
+
+<dialog id="welcome">
+  <div class="dlg-head"><img src="/icon-192.png" style="width:34px;height:34px" alt=""><h2>¿Qué quieres hacer?</h2></div>
+  <div class="choices">
+    <button class="choice main" id="w-print"><div class="ico">⬆</div><b>Imprimir un archivo</b><span>Sube un gcode, 3mf, form o STL</span></button>
+    <button class="choice" id="w-browse"><div class="ico">☰</div><b>Ver los trabajos</b><span>Cola, estado, costes y exportar</span></button>
+  </div>
+</dialog>
+
+<dialog id="viewer">
+  <div class="dlg-head"><div><h2 id="v-title"></h2><div class="sub" id="v-sub"></div></div>
+    <button class="ghost" id="v-close" style="margin-left:auto">Cerrar</button></div>
+  <div id="v-canvas"></div>
+  <div class="v-bar">
+    <input type="range" id="v-layer" min="0" value="0" hidden><span class="muted" id="v-layer-label"></span>
+    <span id="v-edit" hidden>
+      <button id="v-move">Mover</button><button id="v-rotate">Girar</button><button id="v-center">Centrar</button>
+      <button class="primary" id="v-save" disabled>Guardar posición</button>
+    </span>
+    <span class="muted" id="v-status" style="margin-left:auto"></span>
   </div>
 </dialog>
 
@@ -328,6 +372,12 @@ $("#d-delete").onclick = async () => { if (confirm("¿Borrar este trabajo?")) { 
 
 // ---------- Eventos generales ----------
 $("#btn-upload").onclick = () => $("#file").click();
+$("#hero").onclick = () => $("#file").click();
+$("#w-print").onclick = () => { $("#welcome").close(); $("#file").click(); };
+$("#w-browse").onclick = () => $("#welcome").close();
+$("#d-view").onclick = async () => { const v = await import("/viewer.js"); $("#dlg").close(); v.openViewer(JOB.id, JOB.name); };
+$("#v-close").onclick = async () => { (await import("/viewer.js")).closeViewer(); $("#viewer").close(); };
+$("#viewer").addEventListener("close", async () => (await import("/viewer.js")).closeViewer());
 $("#file").onchange = e => { startUpload([...e.target.files]); e.target.value = ""; };
 let dragDepth = 0;
 addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; $("#dropzone").classList.add("on"); });
@@ -342,8 +392,8 @@ $("#btn-install").onclick = () => { location.href = "/instalar-printflow.bat"; }
 $("#who").value = localStorage.getItem("pf-who") || "";
 $("#who").oninput = e => localStorage.setItem("pf-who", e.target.value);
 
-loadMeta().then(loadJobs);
-setInterval(() => { if (!$("#dlg").open && !$("#up").open) loadJobs(); }, 15000);
+loadMeta().then(loadJobs).then(() => { if (!sessionStorage.getItem("pf-welcome")) { sessionStorage.setItem("pf-welcome", "1"); $("#welcome").showModal(); } });
+setInterval(() => { if (!$("#dlg").open && !$("#up").open && !$("#viewer").open) loadJobs(); }, 15000);
 </script>
 </body>
 </html>

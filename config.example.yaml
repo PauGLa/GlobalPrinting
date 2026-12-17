@@ -7,6 +7,12 @@ server:
   watch_folder: ./entrada    # lo que se deje aquí se importa solo
   # Estructura de carpetas donde se guardan los archivos. Campos: project, technology, material, printer, year, month
   folder_pattern: "{project}/{technology}/{material}"
+  # Carpetas del Drive (Google Drive para escritorio) cuyas subcarpetas son los proyectos.
+  # Se usa la primera que exista. Cada carpeta nueva aparece sola en el desplegable.
+  projects_folders:
+    - "G:/Unitats compartides/LCD Projects"
+    - "G:/Unidades compartidas/LCD Projects"
+    - "G:/Shared drives/LCD Projects"
 
 pricing:
   energy_eur_kwh: 0.20
@@ -51,12 +57,12 @@ materials:
 # Impresoras. match: textos del archivo (impresora del slicer) que identifican esta máquina.
 # connector: moonraker | formlabs | octoprint | usb_export
 printers:
-  - {id: giga, name: OrangeStorm Giga, technology: fdm, match: [OrangeStorm Giga], connector: moonraker, host: 192.168.X.X, power_w: 1000, eur_per_h: 0}
-  - {id: k1max, name: K1 Max, technology: fdm, match: [K1 Max], connector: moonraker, host: 192.168.X.X, power_w: 350, eur_per_h: 0}
-  - {id: x1, name: Sidewinder X1, technology: fdm, match: [Sidewinder X1, Artillery], connector: usb_export, power_w: 300, eur_per_h: 0}
-  - {id: form4l, name: Form 4L, technology: resin, match: [Form 4L], connector: formlabs, host: 192.168.X.X, power_w: 250, eur_per_h: 0}
-  - {id: form3, name: Form 3, technology: resin, match: [Form 3], connector: formlabs, host: 192.168.X.X, power_w: 65, eur_per_h: 0}
-  - {id: form2, name: Form 2, technology: resin, match: [Form 2], connector: formlabs, host: 192.168.X.X, power_w: 65, eur_per_h: 0}
+  - {id: giga, name: OrangeStorm Giga, technology: fdm, match: [OrangeStorm Giga], connector: moonraker, host: 192.168.X.X, bed: [800, 800, 1000], power_w: 1000, eur_per_h: 0}
+  - {id: k1max, name: K1 Max, technology: fdm, match: [K1 Max], connector: moonraker, host: 192.168.X.X, bed: [300, 300, 300], power_w: 350, eur_per_h: 0}
+  - {id: x1, name: Sidewinder X1, technology: fdm, match: [Sidewinder X1, Artillery], connector: usb_export, bed: [300, 300, 400], power_w: 300, eur_per_h: 0}
+  - {id: form4l, name: Form 4L, technology: resin, match: [Form 4L], connector: formlabs, host: 192.168.X.X, bed: [353, 196, 350], power_w: 250, eur_per_h: 0}
+  - {id: form3, name: Form 3, technology: resin, match: [Form 3], connector: formlabs, host: 192.168.X.X, bed: [145, 145, 185], power_w: 65, eur_per_h: 0}
+  - {id: form2, name: Form 2, technology: resin, match: [Form 2], connector: formlabs, host: 192.168.X.X, bed: [145, 145, 175], power_w: 65, eur_per_h: 0}
 
 formlabs:
   local_api: http://localhost:44388   # PreForm Server en el PC donde corre PrintFlow

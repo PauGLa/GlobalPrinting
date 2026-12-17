@@ -20,7 +20,8 @@ class Config:
     def __post_init__(self):
         r = self.raw
         self.server = {"host": "0.0.0.0", "port": 8080, "data_dir": "./data", "watch_folder": None,
-                       "folder_pattern": "{project}/{technology}/{material}", **(r.get("server") or {})}
+                       "folder_pattern": "{project}/{technology}/{material}", "projects_folders": [],
+                       **(r.get("server") or {})}
         self.pricing = {"energy_eur_kwh": 0.0, "labor_eur_h": 0.0, "amortization_material_factor": 0.0,
                         "margin_pct": 0.0, "failure_pct": 0.0, **(r.get("pricing") or {})}
         self.materials = list(r.get("materials") or [])

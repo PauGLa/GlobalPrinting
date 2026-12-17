@@ -61,7 +61,7 @@ CREATE INDEX IF NOT EXISTS ix_jobs_hash ON jobs(file_hash);
 CREATE INDEX IF NOT EXISTS ix_jobs_status ON jobs(status);
 """
 
-MIGRATIONS = [("quality", "TEXT"), ("supports", "TEXT")]
+MIGRATIONS = [("quality", "TEXT"), ("supports", "TEXT"), ("placement", "TEXT")]
 QUALITIES = ("rigida", "estandar", "rapida", "flexible")
 SUPPORTS = ("ninguno", "normales", "arbol")
 MESH_TYPES = ("stl", "obj", "step", "stp")
@@ -141,7 +141,7 @@ class DB:
 
 def _row(r: sqlite3.Row) -> dict:
     d = dict(r)
-    for k in ("warnings", "cost_detail"):
+    for k in ("warnings", "cost_detail", "placement"):
         if d.get(k):
             try:
                 d[k] = json.loads(d[k])

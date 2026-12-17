@@ -89,3 +89,38 @@ def test_upload_real_samples(cfg):
                               ("artillery.3mf", "x1"), ("keya.form", "form4l")]:
             p = sample(name)
             assert _upload(c, name, p.open("rb")).json()["printer_id"] == printer, name
+
+
+def test_preview_and_projects(cfg, tmp_path):
+    drive = tmp_path / "LCD Projects"
+    (drive / "SUMI LABS - I85").mkdir(parents=True)
+    (drive / "DELPHOS - H91").mkdir()
+    cfg.server["projects_folders"] = ["/no/existe", str(drive)]
+    from printflow import projects
+    projects._CACHE["t"] = 0
+    app = create_app(cfg, start_watcher=False)
+    with TestClient(app) as c:
+        meta = c.get("/api/meta").json()
+        assert meta["projects"] == ["DELPHOS - H91", "SUMI LABS - I85"]
+        assert meta["printers"][0]["bed"]
+        up = _upload(c, "pieza.gcode", GCODE.replace("G1 X10", "G1 X0 Y0 Z0.3\nG1 X10 Y0 E1\nG1 X10 Y10 E2").encode()).json()
+        job = c.post(f"/api/uploads/{up['token']}/confirm",
+                     json={"project": "SUMI LABS - I85", "printer_id": "giga", "material": "PLA Negre"}).json()["job"]
+        pv = c.get(f"/api/jobs/{job['id']}/preview").json()
+        assert pv["kind"] == "toolpath" and pv["bed"] == [800, 800, 1000]
+        tp = c.get(f"/api/jobs/{job['id']}/toolpath.json").json()
+        assert tp["z"] == [0.3] and tp["segs"][0] == [0, 0, 10, 0, 10, 0, 10, 10]
+        j = c.patch(f"/api/jobs/{job['id']}", json={"placement": {"x": 100, "y": 50, "rz": 90}}).json()
+        assert j["placement"] == {"x": 100, "y": 50, "rz": 90}
+
+
+def test_3mf_mesh(cfg):
+    app = create_app(cfg, start_watcher=False)
+    with TestClient(app) as c:
+        p = sample("k1max_creality.3mf")
+        up = _upload(c, "pinion.3mf", p.open("rb")).json()
+        job = c.post(f"/api/uploads/{up['token']}/confirm",
+                     json={"project": "Delphos", "printer_id": "k1max", "material": "PLA Negre"}).json()["job"]
+        assert c.get(f"/api/jobs/{job['id']}/preview").json()["kind"] == "mesh"
+        stl = c.get(f"/api/jobs/{job['id']}/mesh.stl").content
+        assert len(stl) > 84 and int.from_bytes(stl[80:84], "little") > 1000

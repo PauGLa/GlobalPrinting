@@ -40,6 +40,10 @@ No instala nada más; todos trabajan sobre el mismo servidor y la misma base de 
   más energía, fallo y margen configurables), avisa de duplicados y guarda la miniatura.
 - Web (tema oscuro): al subir un archivo pide proyecto, impresora, material y observaciones; en un STL además
   tipo de pieza y soportes, y no deja añadirlo hasta que está todo. Lista con pestañas por estado, ficha editable, CSV.
+- Al abrir pregunta "Imprimir un archivo" o "Ver los trabajos".
+- Proyectos: se leen las subcarpetas de `LCD Projects` del Drive (Google Drive para escritorio, `server.projects_folders`).
+- Visor 3D único para todas las impresoras (three.js, incluido en `static/vendor`): cama y volumen de cada máquina,
+  laminado del gcode capa a capa, y pieza (STL/3MF) que se puede mover y girar; la posición se guarda para laminar.
 - La carpeta vigilada solo acepta archivos ya laminados (gcode, 3mf, form); los STL solo desde la web.
 - Ordena los archivos en `data/files/{proyecto}/{tecnología}/{material}/` (configurable).
 

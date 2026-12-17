@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import csv
 import io
+import json
 import logging
 import re
 import shutil
@@ -22,6 +23,8 @@ from .config import Config, load_config
 from .db import DB, MESH_TYPES, PRIORITIES, QUALITIES, STATUSES, SUPPORTS
 from .ingest import Ingestor
 from .parsers import supported_extensions
+from .preview import cached_toolpath, threemf_to_stl
+from .projects import drive_projects
 
 log = logging.getLogger("printflow")
 STATIC = Path(__file__).parent / "static"
@@ -86,6 +89,7 @@ class JobPatch(BaseModel):
     filament_g: float | None = None
     volume_ml: float | None = None
     est_time_s: float | None = None
+    placement: dict | None = None
 
 
 def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> FastAPI:
@@ -116,10 +120,12 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
 
     @app.get("/api/meta")
     def meta():
+        drive, drive_folder = drive_projects(cfg.server.get("projects_folders"))
         return {
-            "printers": [{k: p.get(k) for k in ("id", "name", "technology", "connector")} for p in cfg.printers],
+            "printers": [{k: p.get(k) for k in ("id", "name", "technology", "connector", "bed")} for p in cfg.printers],
             "materials": cfg.materials, "statuses": STATUSES, "priorities": PRIORITIES,
-            "projects": db.distinct("project"), "extensions": supported_extensions(),
+            "projects": sorted(set(drive) | set(db.distinct("project")), key=str.lower),
+            "projects_folder": drive_folder, "extensions": supported_extensions(),
             "qualities": QUALITIES, "supports": SUPPORTS, "mesh_types": MESH_TYPES,
         }
 
@@ -226,6 +232,8 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
             fields["started_at"] = now
         if fields.get("status") in ("hecho", "fallido"):
             fields["finished_at"] = now
+        if "placement" in fields:
+            fields["placement"] = json.dumps(fields["placement"]) if fields["placement"] else None
         db.update(job_id, fields)
         return ingestor.recompute(job_id)
 
@@ -249,6 +257,40 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         if not p.exists():
             raise HTTPException(404, "Archivo no encontrado")
         return FileResponse(p, filename=j["file_name"])
+
+    @app.get("/api/jobs/{job_id}/preview")
+    def preview(job_id: int):
+        """Qué puede mostrar el visor para este trabajo."""
+        j = _job(job_id)
+        p = cfg.printer(j["printer_id"]) or {}
+        ft = j["file_type"]
+        kind = "toolpath" if ft == "gcode" else "mesh" if ft in ("stl", "3mf") else "none"
+        return {"kind": kind, "bed": p.get("bed") or [300, 300, 300], "printer": p.get("name"),
+                "technology": j["technology"], "placement": j.get("placement"),
+                "editable": kind == "mesh",
+                "note": None if kind != "none" else "Los .form solo se pueden ver en PreForm por ahora"}
+
+    @app.get("/api/jobs/{job_id}/toolpath.json")
+    def toolpath(job_id: int):
+        j = _job(job_id)
+        if j["file_type"] != "gcode":
+            raise HTTPException(400, "Solo para gcode")
+        data = cached_toolpath(Path(j["stored_path"]), cfg.data_dir / "previews", j["file_hash"])
+        return Response(data, media_type="application/json")
+
+    @app.get("/api/jobs/{job_id}/mesh.stl")
+    def mesh(job_id: int):
+        j = _job(job_id)
+        path = Path(j["stored_path"])
+        if j["file_type"] == "stl":
+            return FileResponse(path, media_type="model/stl")
+        if j["file_type"] == "3mf":
+            cache = cfg.data_dir / "previews" / f"{j['file_hash']}.stl"
+            if not cache.exists():
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_bytes(threemf_to_stl(path))
+            return FileResponse(cache, media_type="model/stl")
+        raise HTTPException(400, "Sin malla para este formato")
 
     @app.get("/api/export.csv")
     def export_csv(status: str = "", printer_id: str = "", material: str = "", project: str = "",
