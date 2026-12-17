@@ -262,3 +262,13 @@ def test_excel_rows_link_drive_files(cfg, tmp_path):
         assert c.post(f"/api/jobs/{b['id']}/link", json={"rel": "sub/otra_pieza_v2.stl"}).status_code == 200
         assert c.get(f"/api/jobs/{b['id']}/preview").json()["kind"] == "mesh"
         assert c.get(f"/api/jobs/{b['id']}/file").content == stl
+
+
+def test_resolve_route_not_project_root(tmp_path):
+    from printflow.linked import resolve_route
+    drive = tmp_path / "LCD Projects"
+    (drive / "KEYA - I67" / "3_MODELING").mkdir(parents=True)
+    r = r"H:\Unitats compartides\LCD Projects\KEYA - I67"
+    assert resolve_route(r + r"\3_MODELING\borrada\x", [str(drive)]) == drive / "KEYA - I67" / "3_MODELING"
+    assert resolve_route(r + r"\no_existe\x", [str(drive)]) is None  # no se recorre el proyecto entero
+    assert resolve_route(None, [str(drive)]) is None
