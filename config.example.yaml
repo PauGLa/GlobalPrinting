@@ -13,6 +13,9 @@ server:
     - "G:/Unitats compartides/LCD Projects"
     - "G:/Unidades compartidas/LCD Projects"
     - "G:/Shared drives/LCD Projects"
+  # Copia del Registro en Excel (solo lectura) que PrintFlow reescribe sola tras cada cambio.
+  # {drive} = la primera carpeta de projects_folders que exista. Vacío = desactivado.
+  excel_mirror: "{drive}/PrintFlow - Registro.xlsx"
 
 pricing:
   energy_eur_kwh: 0.20

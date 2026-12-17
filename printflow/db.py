@@ -87,6 +87,7 @@ class DB:
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.Lock()
+        self.listeners: list = []  # se llaman tras cada cambio en jobs (p. ej. la copia en Excel)
         with self._lock:
             self._conn.executescript(SCHEMA)
             self._conn.execute("PRAGMA journal_mode=WAL")
@@ -101,7 +102,8 @@ class DB:
         qs = ", ".join("?" for _ in row)
         with self._lock, self._conn:
             cur = self._conn.execute(f"INSERT INTO jobs ({cols}) VALUES ({qs})", list(row.values()))
-            return cur.lastrowid
+        self._changed()
+        return cur.lastrowid
 
     def update(self, job_id: int, fields: dict) -> None:
         if not fields:
@@ -109,6 +111,7 @@ class DB:
         sets = ", ".join(f"{k} = ?" for k in fields)
         with self._lock, self._conn:
             self._conn.execute(f"UPDATE jobs SET {sets} WHERE id = ?", [*fields.values(), job_id])
+        self._changed()
 
     def log(self, job_id: int, action: str, who: str | None = None, detail: dict | None = None,
             job_name: str | None = None) -> None:
@@ -145,6 +148,14 @@ class DB:
     def delete(self, job_id: int) -> None:
         with self._lock, self._conn:
             self._conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+        self._changed()
+
+    def _changed(self) -> None:
+        for fn in self.listeners:
+            try:
+                fn()
+            except Exception:  # un listener roto nunca debe tumbar una escritura
+                pass
 
     def list(self, filters: dict | None = None, q: str | None = None, tag: str | None = None,
              sort: str = "id", desc: bool = True, limit: int = 500, offset: int = 0) -> list[dict]:

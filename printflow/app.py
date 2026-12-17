@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from .config import Config, load_config
 from .db import DB, MESH_TYPES, PRIORITIES, QUALITIES, STATUSES, SUPPORTS
+from .excel_mirror import ExcelMirror
 from .ingest import Ingestor
 from .parsers import supported_extensions
 from .preview import cached_toolpath, threemf_to_stl
@@ -101,11 +102,13 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         from .integrations.formlabs import FormlabsClient
         formlabs = FormlabsClient(cfg.formlabs["local_api"])
     ingestor = Ingestor(cfg, db, formlabs)
+    mirror = ExcelMirror(cfg, db)
     watcher = None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         nonlocal watcher
+        mirror.start()
         folder = cfg.resolve(cfg.server.get("watch_folder"))
         if start_watcher and folder:
             from .watcher import WatchFolder
@@ -115,9 +118,11 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         yield
         if watcher:
             watcher.stop()
+        mirror.stop()
 
     app = FastAPI(title="PrintFlow", lifespan=lifespan)
     app.state.cfg, app.state.db, app.state.ingestor = cfg, db, ingestor
+    app.state.mirror = mirror
 
     @app.get("/api/meta")
     def meta():
@@ -339,6 +344,17 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
                 cache.write_bytes(threemf_to_stl(path))
             return FileResponse(cache, media_type="model/stl")
         raise HTTPException(400, "Sin malla para este formato")
+
+    @app.get("/api/excel-mirror")
+    def excel_mirror_status():
+        return mirror.status()
+
+    @app.post("/api/excel-mirror/refresh")
+    def excel_mirror_refresh():
+        if not mirror.enabled:
+            raise HTTPException(400, "La copia en Excel no está configurada (server.excel_mirror)")
+        mirror.flush()
+        return mirror.status()
 
     @app.get("/api/export.csv")
     def export_csv(status: str = "", printer_id: str = "", material: str = "", project: str = "",

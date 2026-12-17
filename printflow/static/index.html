@@ -164,7 +164,8 @@
       <label class="muted" style="font-size:12px">Desde <input type="date" id="r-from"></label>
       <label class="muted" style="font-size:12px">Hasta <input type="date" id="r-to"></label>
       <button class="ghost" id="r-clear">Quitar filtros</button>
-      <button class="ghost" id="r-import" style="margin-left:auto">Importar Excel</button><input type="file" id="r-import-file" accept=".xlsx,.xlsm" hidden>
+      <span id="r-mirror" class="muted" style="margin-left:auto;font-size:12px;cursor:pointer" hidden></span>
+      <button class="ghost" id="r-import">Importar Excel</button><input type="file" id="r-import-file" accept=".xlsx,.xlsm" hidden>
       <button class="ghost" id="r-export">Exportar esta vista (CSV)</button>
     </div>
     <div class="reg">
@@ -516,7 +517,17 @@ addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#dropzone"
 $("#views").onclick = e => { const b = e.target.closest("button"); if (!b) return; VIEW = b.dataset.v;
   document.querySelectorAll("#views button").forEach(x => x.classList.toggle("on", x === b));
   $("#view-cola").hidden = VIEW !== "cola"; $("#view-registro").hidden = VIEW !== "registro"; $("#hero").hidden = VIEW !== "cola";
-  if (VIEW === "registro") loadFeed(); render(); };
+  if (VIEW === "registro") { loadFeed(); loadMirror(); } render(); };
+async function loadMirror() {
+  const d = await (await fetch("/api/excel-mirror")).json(), el = $("#r-mirror");
+  el.hidden = !d.enabled; if (!d.enabled) return;
+  const name = d.path.split(/[\\/]/).pop();
+  el.textContent = d.last_error ? `⚠ Copia en Drive: ${d.last_error}`
+    : d.last_ok ? `✓ Copia en Drive (${name}) al día · ${d.last_ok.slice(11, 16)}` : `Copia en Drive: actualizando…`;
+  el.title = d.path + "\nSolo lectura: se reescribe sola tras cada cambio. Clic para forzar la actualización.";
+}
+$("#r-mirror").onclick = async () => { $("#r-mirror").textContent = "Copia en Drive: actualizando…";
+  await fetch("/api/excel-mirror/refresh", {method:"POST"}); loadMirror(); };
 for (const id of ["r-q","r-status","r-printer","r-project","r-from","r-to"]) $("#"+id).addEventListener("input", renderRegistry);
 $("#r-head").onclick = e => { const th = e.target.closest("tr.sort th"); if (!th) return; RSORT = {k: th.dataset.k, desc: RSORT.k === th.dataset.k ? !RSORT.desc : true}; renderRegistry(); };
 $("#r-body").onclick = e => { const tr = e.target.closest("tr[data-id]"); if (tr) openJob(tr.dataset.id); };

@@ -171,3 +171,43 @@ def test_import_excel(cfg, tmp_path):
         assert cov["printer_id"] == "giga" and cov["filament_g"] == 2161.81 and cov["est_time_s"] == (38 * 60 + 53) * 60
         assert cov["project"] == "DELPHOS - H91" and cov["priority"] == "Mitja" and "MVP2" in cov["tags"]
         assert c.get(f"/api/jobs/{a['id']}/preview").json()["kind"] == "none"
+
+
+def test_excel_mirror(cfg, tmp_path):
+    import time
+
+    import openpyxl
+    drive = tmp_path / "LCD Projects"
+    drive.mkdir()
+    cfg.server["projects_folders"] = [str(tmp_path / "no-existe"), str(drive)]
+    cfg.server["excel_mirror"] = "{drive}/PrintFlow - Registro.xlsx"
+    app = create_app(cfg, start_watcher=False)
+    app.state.mirror.delay = 0.2
+    out = drive / "PrintFlow - Registro.xlsx"
+    with TestClient(app) as c:
+        assert c.get("/api/excel-mirror").json()["path"] == str(out)
+        up = _upload(c, "pieza.gcode", GCODE.encode()).json()
+        job = c.post(f"/api/uploads/{up['token']}/confirm",
+                     json={"project": "SUMI", "printer_id": "giga", "material": "PLA Negre"}).json()["job"]
+        c.patch(f"/api/jobs/{job['id']}", json={"status": "hecho", "finished_at": "2026-12-17T10:00:00"})
+        for _ in range(50):  # se escribe solo, en segundo plano
+            time.sleep(0.1)
+            if out.exists() and openpyxl.load_workbook(out)["FDM"].max_row == 2 and \
+                    openpyxl.load_workbook(out)["FDM"]["J2"].value == "hecho":
+                break
+        wb = openpyxl.load_workbook(out)
+        ws = wb["FDM"]
+        assert [c.value for c in ws[1]][:5] == ["Nº", "Prioritat", "Nom", "Projecte", "Printer"]
+        assert ws["C2"].value == "pieza" and ws["D2"].value == "SUMI" and ws["J2"].value == "hecho" and ws["M2"].value == 100
+        assert ws.protection.sheet and ws.auto_filter.ref.startswith("A1:")
+        assert wb["Historial"].max_row == 3  # creado + estado
+        assert c.get("/api/excel-mirror").json()["last_ok"]
+    assert not list(drive.glob(".~*"))  # sin temporales
+
+
+def test_excel_mirror_off(cfg):
+    cfg.server["excel_mirror"] = "{drive}/x.xlsx"
+    cfg.server["projects_folders"] = ["/no/existe"]
+    with TestClient(create_app(cfg, start_watcher=False)) as c:
+        assert c.get("/api/excel-mirror").json()["enabled"] is False
+        assert c.post("/api/excel-mirror/refresh").status_code == 400
