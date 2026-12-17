@@ -52,7 +52,16 @@ def moonraker(host: str, client: httpx.Client | None = None) -> dict:
         except (httpx.HTTPError, ValueError):
             pass
     ex, bed = st.get("extruder") or {}, st.get("heater_bed") or {}
-    return {"online": True, "state": state, "text": ps.get("message") or None,
+    camera = None
+    try:
+        cams = c.get(f"{base}/server/webcams/list").json()["result"].get("webcams") or []
+        cam = next((w for w in cams if w.get("enabled", True)), None)
+        if cam:
+            url = cam.get("stream_url") or cam.get("snapshot_url") or ""
+            camera = {"kind": "mjpeg", "url": url if url.startswith("http") else base + url}
+    except (httpx.HTTPError, ValueError, KeyError):
+        pass
+    return {"online": True, "camera": camera, "state": state, "text": ps.get("message") or None,
             "file": PurePosixPath(fname).name if fname else None, "progress": progress,
             "elapsed_s": elapsed, "remaining_s": _remaining(progress, elapsed, total) if state in ("imprimiendo", "pausada") else None,
             "temps": {"boquilla": ex.get("temperature"), "cama": bed.get("temperature")}}
@@ -141,6 +150,7 @@ def creality(host: str) -> dict:
     fname = st.get("printFileName") or None
     err = (st.get("err") or {}).get("errcode") if isinstance(st.get("err"), dict) else None
     return {"online": True, "state": state, "text": f"código de error {err}" if err else None,
+            "camera": {"kind": "webrtc_creality"} if st.get("video") else None,
             "file": PurePosixPath(fname).name if fname else None,
             "progress": progress / 100 if progress is not None else None,
             "elapsed_s": _num(st.get("printJobTime")),

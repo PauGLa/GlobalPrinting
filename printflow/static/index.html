@@ -120,6 +120,12 @@
   .lp .bar i { display:block; height:100%; background:var(--coral); }
   .lp .d { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:3px; }
   .lp .d b { color:var(--ink); font-weight:600; }
+  .lp .camico { color:var(--coral); font-size:9px; vertical-align:middle; }
+  .campop { position:fixed; z-index:50; width:420px; background:#000; border:1px solid var(--line); border-radius:10px; overflow:hidden;
+    box-shadow:0 12px 40px rgba(0,0,0,.6); pointer-events:none; }
+  .campop video, .campop img { display:block; width:100%; aspect-ratio:16/9; object-fit:contain; background:#000; }
+  .campop .cap { position:absolute; left:0; right:0; bottom:0; padding:6px 10px; font-size:12px; background:linear-gradient(transparent,rgba(0,0,0,.8)); }
+  .campop .msg { padding:22px 14px; font-size:13px; color:var(--muted); }
   .group-title { display:flex; align-items:center; gap:10px; margin:18px 0 8px; font-weight:600; }
   .group-title .count { color:var(--blue2); font-size:12px; }
   .group-title .tech { color:var(--muted); font-weight:400; font-size:12px; }
@@ -791,8 +797,8 @@ function renderLive() {
     const pct = l.progress != null ? Math.round(l.progress * 100) : null;
     const t = l.temps && l.temps.boquilla != null ? `${Math.round(l.temps.boquilla)}° boquilla · ${Math.round(l.temps.cama)}° cama` : "";
     const job = l.job_id && JOBS.find(j => j.id === l.job_id);
-    return `<div class="lp${l.job_id ? " click" : ""}" data-job="${l.job_id || ""}" title="${esc(l.text || "")}">
-      <div class="t"><span>${esc(p.name)}</span><span class="s ${l.state}">${LSTATE[l.state] || esc(l.state)}</span></div>
+    return `<div class="lp${l.job_id ? " click" : ""}" data-job="${l.job_id || ""}" data-p="${p.id}" title="${esc(l.text || "")}">
+      <div class="t"><span>${esc(p.name)}${l.camera ? ` <span class="camico" title="Pasa el ratón para ver la cámara">●</span>` : ""}</span><span class="s ${l.state}">${LSTATE[l.state] || esc(l.state)}</span></div>
       ${busy ? `<div class="bar"><i style="width:${pct ?? 0}%"></i></div>
         <div class="d"><b>${pct != null ? pct + " %" : ""}</b>${l.remaining_s ? ` · queda ${fmtTime(l.remaining_s)}` : ""}${l.layer ? ` · capa ${l.layer[0]}/${l.layer[1]}` : ""}</div>
         <div class="d">${job ? `<b>${esc(job.name)}</b> · nº ${job.id}` : esc(l.file || "")}</div>`
@@ -800,6 +806,61 @@ function renderLive() {
       ${t ? `<div class="d">${t}</div>` : ""}</div>`;
   }).join("");
 }
+// ---- cámara en vivo al pasar el ratón por una tarjeta ----
+let CAM = null;  // {el, pc, timer, pid}
+function camClose() {
+  if (!CAM) return;
+  clearTimeout(CAM.timer);
+  if (CAM.pc) CAM.pc.close();
+  CAM.el.querySelectorAll("img").forEach(i => i.src = "");  // corta el MJPEG
+  CAM.el.remove(); CAM = null;
+}
+async function camWebrtcCreality(pid, video) {
+  const pc = new RTCPeerConnection({iceServers: []});
+  pc.addTransceiver("video", {direction: "recvonly"});
+  pc.ontrack = e => { video.srcObject = e.streams[0] || new MediaStream([e.track]); };
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(r => { if (pc.iceGatheringState === "complete") return r();
+    pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && r(); setTimeout(r, 1500); });
+  const offer = btoa(JSON.stringify({type: "offer", sdp: pc.localDescription.sdp}));
+  const res = await fetch(`/api/printers/${pid}/webrtc`, {method: "POST", body: offer, headers: {"Content-Type": "text/plain"}});
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "sin respuesta");
+  const ans = JSON.parse(atob((await res.text()).trim()));
+  await pc.setRemoteDescription({type: "answer", sdp: ans.sdp});
+  return pc;
+}
+function camOpen(card) {
+  const pid = card.dataset.p, l = LIVE[pid], p = META.printers.find(x => x.id === pid);
+  if (CAM && CAM.pid === pid) return;
+  camClose();
+  const el = document.createElement("div"); el.className = "campop";
+  const r = card.getBoundingClientRect(), w = 420;
+  el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + "px";
+  el.style.top = (r.bottom + 8 + 240 < innerHeight ? r.bottom + 8 : Math.max(8, r.top - 250)) + "px";
+  document.body.appendChild(el);
+  CAM = {el, pid};
+  const cap = `<div class="cap">${esc(p.name)} · en directo</div>`;
+  const cam = l && l.camera;
+  if (!cam) {
+    el.innerHTML = `<div class="msg">${p.connector === "formlabs" ? "Las Form no dejan ver su cámara desde la red local: solo en su pantalla o en Formlabs Dashboard."
+      : p.connector === "usb_export" || p.connector === "ninguno" ? "Esta impresora no está conectada a la red."
+      : l && !l.online ? "La impresora no responde ahora mismo." : "Esta impresora no tiene cámara configurada."}</div>`;
+    return;
+  }
+  if (cam.kind === "mjpeg") { el.innerHTML = `<img src="${esc(cam.url)}" alt="">${cap}`; return; }
+  el.innerHTML = `<video autoplay muted playsinline></video>${cap}`;
+  const video = el.querySelector("video"), me = CAM;
+  el.querySelector(".cap").textContent = p.name + " · conectando…";
+  camWebrtcCreality(pid, video).then(pc => {
+    if (CAM !== me) { pc.close(); return; }
+    me.pc = pc;
+    video.onplaying = () => { el.querySelector(".cap").textContent = p.name + " · en directo"; };
+    me.timer = setTimeout(() => { if (CAM === me && !video.videoWidth) el.querySelector(".cap").textContent = p.name + " · la cámara no envía imagen"; }, 6000);
+  }).catch(e => { if (CAM === me) el.innerHTML = `<div class="msg">No se ha podido abrir la cámara: ${esc(e.message)}</div>`; });
+}
+$("#live").addEventListener("mouseover", e => { const c = e.target.closest(".lp"); if (c) camOpen(c); });
+$("#live").addEventListener("mouseleave", camClose);
+$("#live").addEventListener("mouseout", e => { const c = e.target.closest(".lp"); if (c && !c.contains(e.relatedTarget)) camClose(); });
 $("#live").addEventListener("click", e => { const c = e.target.closest(".lp.click"); if (c) openJob(+c.dataset.job); });
 setInterval(() => loadLive(), 10000);
 setInterval(() => { if (!$("#dlg").open && !$("#up").open && !$("#viewer").open) loadJobs(); }, 15000);

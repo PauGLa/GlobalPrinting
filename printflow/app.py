@@ -649,6 +649,25 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         _sync_jobs(data)
         return data
 
+    @app.post("/api/printers/{printer_id}/webrtc")
+    async def printer_webrtc(printer_id: str, request: Request):
+        """Cámara de la K1 Max: pasa la oferta WebRTC del navegador a la impresora (puerto 8000) y devuelve
+        su respuesta. Solo abre el vídeo; no cambia nada en la impresora."""
+        import httpx
+        p = cfg.printer(printer_id)
+        if not p or not p.get("host") or p.get("connector") not in ("creality", "moonraker"):
+            raise HTTPException(404, "Esta impresora no tiene cámara WebRTC")
+        body = await request.body()
+        if not body or len(body) > 65536 or not re.fullmatch(rb"[A-Za-z0-9+/=\s]+", body):
+            raise HTTPException(400, "Oferta no válida")
+        try:
+            async with httpx.AsyncClient(timeout=6) as c:
+                r = await c.post(f"http://{p['host']}:8000/call/webrtc_local", content=body,
+                                 headers={"Content-Type": "plain/text"})
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"La cámara no responde ({e.__class__.__name__})")
+        return Response(r.text, media_type="text/plain", status_code=200 if r.status_code == 200 else 502)
+
     @app.get("/api/settings")
     def get_settings():
         return settings.current(cfg)
