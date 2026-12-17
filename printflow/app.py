@@ -452,8 +452,8 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         found = _by_name(j, wait) if len(_norm_name(j["name"])) >= 5 else {"matches": [], "building": False}
         if (best := best_match(found["matches"], near)):
             return _set_link(j, root / best["key"], "mismo nombre, en otra carpeta del proyecto", "PrintFlow", certain=True)
-        if j.get("linked_path"):
-            return  # ya tiene una posible: no se cambia por otra posible
+        if j.get("linked_path") and j.get("link_note"):
+            return  # ya tiene una posible: no se cambia por otra posible (las antiguas, sin "cómo", se rehacen)
         if (g := best_guess(cands)):
             how = "nombre parecido, en la carpeta de la ruta"
         elif (g := best_guess(found["matches"], 50)):
@@ -461,6 +461,8 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         elif (g := best_guess(cands, 0)):
             how = "ningún nombre se parece: es un archivo de la carpeta de la ruta"
         if g:
+            if g.get("score", 0) >= 100:
+                how = "mismo nombre, pero hay varias versiones distintas: confirma cuál es"
             _set_link(j, root / g["key"], how, "PrintFlow", certain=False)
 
     @app.get("/api/jobs/{job_id}/linked")
