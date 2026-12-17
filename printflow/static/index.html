@@ -114,7 +114,7 @@
   .lp.click { cursor:pointer; } .lp.click:hover { border-color:var(--muted); }
   .lp .t { display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:600; }
   .lp .s { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; padding:2px 7px; border-radius:20px; background:var(--panel2); color:var(--muted); white-space:nowrap; }
-  .lp .s.imprimiendo { background:var(--coral); color:#fff; } .lp .s.pausada { background:#f5a524; color:#111; }
+  .lp .s.imprimiendo { background:var(--coral); color:#fff; } .lp .s.pausada, .lp .s.no_lista { background:#f5a524; color:#111; }
   .lp .s.libre, .lp .s.terminado { background:#1f3a2a; color:#7ee2a8; } .lp .s.error, .lp .s.cancelada { background:#4a1d1d; color:#ff9b93; }
   .lp .bar { height:5px; background:var(--panel2); border-radius:3px; margin:9px 0 6px; overflow:hidden; }
   .lp .bar i { display:block; height:100%; background:var(--coral); }
@@ -774,7 +774,7 @@ $("#who").oninput = e => localStorage.setItem("pf-who", e.target.value);
 
 loadMeta().then(loadJobs).then(() => { loadLive(); if (!sessionStorage.getItem("pf-welcome")) { sessionStorage.setItem("pf-welcome", "1"); $("#welcome").showModal(); } });
 let LIVE = {};
-const LSTATE = {imprimiendo:"Imprimiendo", pausada:"En pausa", libre:"Libre", terminado:"Terminada", cancelada:"Cancelada", error:"Error", desconectada:"Sin conexión", sin_datos:"Sin datos"};
+const LSTATE = {imprimiendo:"Imprimiendo", pausada:"En pausa", libre:"Libre", terminado:"Terminada", cancelada:"Cancelada", error:"Error", desconectada:"Sin conexión", sin_datos:"Sin datos", no_lista:"No lista"};
 async function loadLive(force) {
   if (VIEW !== "cola" || document.hidden) return;
   try {

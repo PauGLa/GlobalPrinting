@@ -542,3 +542,14 @@ def test_live_status_k1_and_giga(cfg, monkeypatch):
         j = c.get(f"/api/jobs/{job['id']}").json()
         assert j["status"] == "hecho" and j["finished_at"]
     srv.close()
+
+
+def test_live_formlabs_states():
+    from printflow.live import formlabs
+    base = {"is_connected": True, "estimated_print_time_remaining_ms": 0}
+    assert formlabs({**base, "status": "Ready to Print"})["state"] == "libre"
+    assert formlabs({**base, "status": "Idle"})["state"] == "libre"
+    assert formlabs({**base, "status": "Not ready"})["state"] == "no_lista"
+    p = formlabs({**base, "status": "Printing", "estimated_print_time_remaining_ms": 3_600_000})
+    assert p["state"] == "imprimiendo" and p["remaining_s"] == 3600
+    assert formlabs({"is_connected": False, "status": "Printing"})["state"] == "desconectada"

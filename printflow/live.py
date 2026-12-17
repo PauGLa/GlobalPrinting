@@ -157,12 +157,16 @@ def formlabs(device: dict | None) -> dict:
     job = device.get("print_job") or device.get("current_print_job") or {}
     if not device.get("is_connected"):
         state = "desconectada"
-    elif "PRINT" in status and "NOT" not in status:
-        state = "imprimiendo"
+    elif status in ("READY TO PRINT", "IDLE"):
+        state = "libre"
+    elif status == "NOT READY":
+        state = "no_lista"
     elif "PAUSE" in status:
         state = "pausada"
     elif "ERROR" in status:
         state = "error"
+    elif "PRINTING" in status:
+        state = "imprimiendo"
     else:
         state = "libre"
     left = (device.get("estimated_print_time_remaining_ms") or 0) / 1000
