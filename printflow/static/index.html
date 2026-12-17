@@ -3,19 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#07090d">
+<meta name="theme-color" content="#001a4d">
+<link rel="stylesheet" href="/vendor/fonts/fonts.css">
 <title>PrintFlow</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png">
 <script type="importmap">{"imports": {"three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/"}}</script>
 <style>
   :root {
-    --bg:#07090d; --panel:#0e131b; --panel2:#141b26; --line:#1f2836; --ink:#e6edf7; --muted:#8392a7;
-    --blue:#2f80ff; --blue2:#5b9bff; --blue-soft:#13233d;
-    --ok:#37c47a; --warn:#f0b43c; --bad:#ff5d5d;
+    /* Estilo JDI (Jungle Design Industries): azul marino, crema, Garamond + rótulos espaciados */
+    --bg:#00122f; --panel:#001a4d; --panel2:#062459; --line:#22396b; --ink:#f3f0ec; --muted:#a7b0c6;
+    --blue:#f3f0ec; --blue2:#f3f0ec; --blue-soft:#0d2d66; --coral:#ff5a4e;
+    --ok:#7fc8a0; --warn:#f2c46d; --bad:#ff6f61;
+    --serif:"EB Garamond", Garamond, Georgia, serif; --label:"Archivo", "Helvetica Neue", Arial, sans-serif;
   }
   * { box-sizing:border-box; }
-  html, body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif; }
+  html, body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 var(--serif); font-variant-numeric:lining-nums; }
   button, input, select, textarea { font:inherit; color:inherit; }
   input, select, textarea { width:100%; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:9px 10px; outline:none; }
   input:focus, select:focus, textarea:focus { border-color:var(--blue); }
@@ -142,12 +145,57 @@
   .filters2 input, .filters2 select { width:auto; }
   @media (max-width:1000px) { .reg { grid-template-columns:1fr; } }
   @media (max-width:860px) { .job { grid-template-columns:48px 1fr 90px; } .job .hide-s { display:none; } }
+
+  /* ---------- Estilo JDI ---------- */
+  input, select, textarea, button, .dlg-body, .card, .feed { border-radius:2px !important; }
+  input, select, textarea { font-family:var(--serif); font-size:15px; }
+  .brand { display:flex; align-items:baseline; gap:12px; }
+  .brand .jdi { font:400 26px/1 var(--serif); letter-spacing:-.5px; }
+  header h1 { font:italic 400 20px/1 var(--serif); color:var(--muted); letter-spacing:0; }
+  header h1 span { color:var(--muted); }
+  header { background:var(--panel); border-bottom:1px solid var(--line); }
+  nav.views button, .tabs button, table.db th, table.set th, .field label, .pgrid label, .fact span, .pill, .group-title .tech,
+  .group-title .count, .feed h3, .dlg-foot .hint, .card .sub-label, button.primary, button.ghost, .sub-label {
+    font-family:var(--label); font-stretch:125%; text-transform:uppercase; letter-spacing:.16em; font-size:11px; font-weight:700; }
+  button.ghost { color:var(--muted); } button.ghost:hover { color:var(--ink); border-color:transparent; }
+  nav.views button { padding:10px 14px; } nav.views button.on { background:transparent; color:var(--ink); box-shadow:inset 0 -2px 0 var(--coral); border-radius:0 !important; }
+  .tabs { border-radius:2px; } .tabs button.on { background:var(--blue-soft); }
+  button.primary { background:var(--ink); border-color:var(--ink); color:var(--panel); padding:10px 16px; }
+  button.primary:hover { background:#fff; }
+  button.primary:disabled { background:#1b3366; border-color:#1b3366; color:#6f80a6; }
+  .chips button { border-radius:2px !important; font-size:14px; }
+  .chips button.on { background:var(--ink); border-color:var(--ink); color:var(--panel); }
+  .hero { background:var(--panel); border:1px solid var(--line); border-radius:2px; }
+  .hero .big { font:400 26px/1.1 var(--serif); } .hero .plus { background:var(--coral); border-radius:50%; color:#fff; }
+  .hero:hover, .job:hover, .choice:hover { border-color:var(--muted); }
+  .job, .choice, dialog, .tablewrap, .feed, .card, .detected, .fact, .alert, .error, .thumb { border-radius:2px !important; }
+  .job .name, .dlg-head h2, .card h3, .choice b { font-family:var(--serif); font-weight:500; }
+  .dlg-head h2 { font-size:24px; font-weight:400; } .card h3 { font-size:24px; font-weight:400; }
+  .group-title { font:400 22px/1.2 var(--serif); border-bottom:1px solid var(--line); padding-bottom:6px; }
+  .choice.main { background:var(--ink); color:var(--panel); border-color:var(--ink); }
+  .detected { background:var(--blue-soft); border-color:var(--line); }
+  .pill { border-radius:2px; padding:3px 8px; font-size:10px; }
+  .st-imprimiendo,.st-en_cola,.st-laminando { color:#9cc3ff; background:#0d2d66; }
+  .cost, .b { font-weight:700; }
+  /* Registro: líneas de separación y negritas */
+  table.db { font-size:14.5px; } table.db td { max-width:210px; }
+  button.danger, button.ghost.danger { color:var(--coral); }
+  table.db th { background:var(--panel); border-bottom:1px solid var(--muted); }
+  table.db td { border-top:none; border-bottom:1px solid var(--line); padding:9px 10px; }
+  table.db tbody tr:nth-child(even) td { background:rgba(255,255,255,.025); }
+  table.db td + td, table.db th + th { border-left:1px solid rgba(167,176,198,.12); }
+  table.db tr:hover td { background:var(--blue-soft); }
+  table.db tfoot td { background:var(--panel); border-top:1px solid var(--muted); }
+  table.db td.b { color:#fff; }
+  .ev { border-left-color:var(--line); } .ev.estado { border-color:#9cc3ff; } .ev.creado { border-color:var(--ok); } .ev.borrado { border-color:var(--bad); }
+  a { color:var(--ink); }
+  #dropzone { background:rgba(0,18,47,.9); border-color:var(--coral); color:var(--ink); font-family:var(--serif); font-size:30px; }
+  #v-canvas { background:#00122f; }
 </style>
 </head>
 <body>
 <header>
-  <img src="/icon-192.png" alt="">
-  <h1>Print<span>Flow</span></h1>
+  <div class="brand"><span class="jdi">JDI.</span><h1>Print<span>Flow</span></h1></div>
   <nav class="views" id="views"><button data-v="cola" class="on">Cola de impresión</button><button data-v="registro">Registro</button><button data-v="ajustes">Ajustes</button></nav>
   <div class="spacer"></div>
   <button class="ghost" id="btn-install" title="Crea un acceso directo en el escritorio">Instalar en mi PC</button>
@@ -371,8 +419,8 @@ function renderQueue() {
   }).join("");
 }
 
-const RCOLS = [["id","Nº"],["created_at","Fecha"],["name","Pieza"],["project","Proyecto"],["printer_id","Impresora"],["material","Material"],
-  ["filament_g","g / ml"],["est_time_s","Tiempo"],["cost_total","Coste"],["status","Estado"],["created_by","Subido por"],["finished_at","Terminado"],["notes","Observaciones"]];
+const RCOLS = [["id","Nº"],["created_at","Fecha"],["name","Pieza"],["project","Proyecto"],["cost_total","Coste"],["printer_id","Impresora"],["material","Material"],
+  ["filament_g","g / ml"],["est_time_s","Tiempo"],["status","Estado"],["created_by","Subido por"],["finished_at","Terminado"],["notes","Observaciones"]];
 const COLF = {};
 const cellText = (j, k) => k === "printer_id" ? pname(j.printer_id) : k === "status" ? STATUS[j.status] : k === "filament_g" ? `${j.filament_g ?? ""} ${j.volume_ml ?? ""}`
   : k === "est_time_s" ? fmtTime(j.est_time_s) : k === "notes" ? `${j.notes ?? ""} ${j.failure_reason ?? ""}` : (j[k] ?? "");
@@ -394,15 +442,15 @@ function renderRegistry() {
   }
   $("#r-head").querySelectorAll("tr.sort th").forEach(th => { const l = RCOLS.find(c => c[0] === th.dataset.k)[1];
     th.textContent = l + (RSORT.k === th.dataset.k ? (RSORT.desc ? " ↓" : " ↑") : ""); });
-  $("#r-body").innerHTML = rows.map(j => `<tr data-id="${j.id}"><td>${j.id}</td><td>${esc((j.created_at||"").slice(0,10))}</td><td title="${esc(j.file_name)}">${esc(j.name)}</td>
-    <td>${esc(j.project || "")}</td><td>${esc(pname(j.printer_id))}</td><td>${esc(j.material || "")}</td>
+  $("#r-body").innerHTML = rows.map(j => `<tr data-id="${j.id}"><td>${j.id}</td><td>${esc((j.created_at||"").slice(0,10))}</td><td class="b" title="${esc(j.file_name)}">${esc(j.name)}</td>
+    <td class="b">${esc(j.project || "")}</td><td class="num b">${fmtEur(j.cost_total)}</td><td>${esc(pname(j.printer_id))}</td><td>${esc(j.material || "")}</td>
     <td class="num">${j.technology === "resin" ? fmtN(j.volume_ml, "ml") : fmtN(j.filament_g, "g")}</td><td class="num">${fmtTime(j.est_time_s)}</td>
-    <td class="num">${fmtEur(j.cost_total)}</td><td><span class="pill st-${j.status}">${STATUS[j.status]}</span></td>
+    <td><span class="pill st-${j.status}">${STATUS[j.status]}</span></td>
     <td>${esc(j.created_by || "")}</td><td>${esc((j.finished_at||"").slice(0,10))}</td><td title="${esc(j.notes)}">${esc(j.notes || j.failure_reason || "")}</td></tr>`).join("")
     || `<tr><td colspan="${RCOLS.length}" class="muted" style="text-align:center;padding:30px">Sin resultados</td></tr>`;
   const sum = k => rows.reduce((t, j) => t + (j[k] || 0), 0);
-  $("#r-foot").innerHTML = `<tr><td colspan="6">${rows.length} impresiones</td><td class="num">${fmtN(sum("filament_g"),"g")} · ${fmtN(sum("volume_ml"),"ml")}</td>
-    <td class="num">${fmtTime(sum("est_time_s"))}</td><td class="num">${fmtEur(sum("cost_total"))}</td><td colspan="4"></td></tr>`;
+  $("#r-foot").innerHTML = `<tr><td colspan="4">${rows.length} impresiones</td><td class="num">${fmtEur(sum("cost_total"))}</td><td colspan="2"></td>
+    <td class="num">${fmtN(sum("filament_g"),"g")} · ${fmtN(sum("volume_ml"),"ml")}</td><td class="num">${fmtTime(sum("est_time_s"))}</td><td colspan="4"></td></tr>`;
 }
 
 const FIELD = {project:"proyecto", printer_id:"impresora", material:"material", labor_h:"mano de obra", notes:"observaciones", priority:"prioridad", due_at:"entrega", filament_g:"gramos", volume_ml:"ml"};
