@@ -123,6 +123,16 @@
   .ev { border-left:2px solid var(--line); padding:2px 0 10px 10px; margin-left:4px; font-size:12.5px; }
   .ev .when { color:var(--muted); font-size:11px; }
   .ev.estado { border-color:var(--blue); } .ev.creado { border-color:var(--ok); } .ev.borrado { border-color:var(--bad); }
+  #view-ajustes { display:grid; gap:18px; max-width:1300px; }
+  #view-ajustes[hidden] { display:none; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .card h3 { margin:0 0 4px; font-size:16px; } .card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; }
+  .pgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; }
+  .pgrid label { font-size:12px; color:var(--muted); display:block; margin-bottom:4px; }
+  table.set { width:100%; border-collapse:collapse; } table.set th { text-align:left; font-size:12px; color:var(--muted); font-weight:500; padding:4px 6px; }
+  table.set td { padding:3px 4px; } table.set input, table.set select { padding:6px 8px; }
+  table.set td.del button { padding:6px 10px; color:#f87171; }
+  .savebar { position:sticky; bottom:0; display:flex; gap:12px; align-items:center; justify-content:flex-end; padding:12px 0; background:var(--bg); }
   .history { display:grid; gap:2px; max-height:180px; overflow:auto; }
   .cands { display:grid; gap:4px; max-height:170px; overflow:auto; }
   .cands button { text-align:left; display:flex; gap:8px; align-items:center; padding:6px 10px; }
@@ -138,7 +148,7 @@
 <header>
   <img src="/icon-192.png" alt="">
   <h1>Print<span>Flow</span></h1>
-  <nav class="views" id="views"><button data-v="cola" class="on">Cola de impresión</button><button data-v="registro">Registro</button></nav>
+  <nav class="views" id="views"><button data-v="cola" class="on">Cola de impresión</button><button data-v="registro">Registro</button><button data-v="ajustes">Ajustes</button></nav>
   <div class="spacer"></div>
   <button class="ghost" id="btn-install" title="Crea un acceso directo en el escritorio">Instalar en mi PC</button>
   <button class="ghost" id="btn-export">Exportar CSV</button>
@@ -176,6 +186,18 @@
       <div class="tablewrap"><table class="db"><thead id="r-head"></thead><tbody id="r-body"></tbody><tfoot id="r-foot"></tfoot></table></div>
       <div class="feed"><h3>Actividad reciente</h3><div id="feed"></div></div>
     </div>
+  </section>
+
+  <section id="view-ajustes" hidden>
+    <div class="card"><h3>Precios</h3><div class="sub">Igual que el Excel: material × (1 + amortización) + horas de mano de obra. Afecta a los trabajos nuevos y a los que se editen.</div>
+      <div class="pgrid" id="s-pricing"></div></div>
+    <div class="card"><h3>Materiales</h3><div class="sub">Precio en €/kg para filamento y €/l para resina. "Por defecto" se usa cuando el archivo no dice el color. El código Formlabs es opcional (lo rellena PreForm).</div>
+      <table class="set"><thead><tr><th>Nombre</th><th>Tipo</th><th>Tecnología</th><th>Precio</th><th>Color</th><th>Código Formlabs</th><th>Por defecto</th><th></th></tr></thead><tbody id="s-materials"></tbody></table>
+      <button class="ghost" id="s-add-mat" style="margin-top:8px">＋ Añadir material</button></div>
+    <div class="card"><h3>Impresoras</h3><div class="sub">"Nombres en el slicer" sirve para reconocer la impresora en los archivos (separados por comas). Volumen en mm.</div>
+      <table class="set"><thead><tr><th>Código</th><th>Nombre</th><th>Tecnología</th><th>Conexión</th><th>IP</th><th>Ancho</th><th>Fondo</th><th>Alto</th><th>Nombres en el slicer</th><th>Potencia (W)</th><th></th></tr></thead><tbody id="s-printers"></tbody></table>
+      <button class="ghost" id="s-add-prn" style="margin-top:8px">＋ Añadir impresora</button></div>
+    <div class="savebar"><span class="muted" id="s-status"></span><button class="ghost" id="s-reset">Descartar cambios</button><button class="primary" id="s-save">Guardar ajustes</button></div>
   </section>
 </main>
 
@@ -553,7 +575,57 @@ addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#dropzone"
 $("#views").onclick = e => { const b = e.target.closest("button"); if (!b) return; VIEW = b.dataset.v;
   document.querySelectorAll("#views button").forEach(x => x.classList.toggle("on", x === b));
   $("#view-cola").hidden = VIEW !== "cola"; $("#view-registro").hidden = VIEW !== "registro"; $("#hero").hidden = VIEW !== "cola";
-  if (VIEW === "registro") { loadFeed(); loadMirror(); } render(); };
+  $("#view-ajustes").hidden = VIEW !== "ajustes";
+  if (VIEW === "registro") { loadFeed(); loadMirror(); } if (VIEW === "ajustes") loadSettings(); else render(); };
+
+// ---------- Ajustes ----------
+let SET = null;
+const TECH = {fdm: "FDM", resin: "Resina"};
+const CONN = {moonraker: "Klipper (Moonraker)", formlabs: "Formlabs (PreForm)", octoprint: "OctoPrint", usb_export: "USB / tarjeta", ninguno: "Sin conexión"};
+async function loadSettings() { SET = await (await fetch("/api/settings")).json(); renderSettings(); $("#s-status").textContent = ""; }
+const sel = (k, i, val, opts) => `<select data-k="${k}" data-i="${i}">` + Object.entries(opts).map(([v, t]) => `<option value="${v}" ${v === val ? "selected" : ""}>${esc(t)}</option>`).join("") + `</select>`;
+const inp = (k, i, val, attrs = "") => `<input data-k="${k}" data-i="${i}" value="${esc(val ?? "")}" ${attrs}>`;
+function renderSettings() {
+  $("#s-pricing").innerHTML = Object.entries(SET.pricing_labels).map(([k, label]) =>
+    `<div><label>${esc(label)}</label><input type="number" step="0.01" min="0" data-p="${k}" value="${SET.pricing[k] ?? 0}"></div>`).join("");
+  $("#s-materials").innerHTML = SET.materials.map((m, i) => `<tr>
+    <td>${inp("name", i, m.name)}</td><td>${inp("type", i, m.type)}</td><td>${sel("technology", i, m.technology, TECH)}</td>
+    <td>${inp("price", i, m.price, 'type="number" step="0.01" min="0" style="width:90px"')}</td>
+    <td>${inp("color", i, m.color, 'placeholder="#000000" style="width:95px"')}</td><td>${inp("formlabs_code", i, m.formlabs_code, 'style="width:110px"')}</td>
+    <td style="text-align:center"><input type="checkbox" data-k="default" data-i="${i}" ${m.default ? "checked" : ""} style="width:auto"></td>
+    <td class="del"><button class="ghost" data-del="materials" data-i="${i}" title="Quitar">✕</button></td></tr>`).join("");
+  $("#s-printers").innerHTML = SET.printers.map((p, i) => `<tr>
+    <td>${inp("id", i, p.id, 'style="width:80px"')}</td><td>${inp("name", i, p.name)}</td><td>${sel("technology", i, p.technology, TECH)}</td>
+    <td>${sel("connector", i, p.connector || "ninguno", CONN)}</td><td>${inp("host", i, p.host, 'placeholder="192.168.0.x" style="width:120px"')}</td>
+    ${[0,1,2].map(n => `<td>${inp("bed" + n, i, (p.bed || [])[n], 'type="number" min="0" style="width:70px"')}</td>`).join("")}
+    <td>${inp("match", i, (p.match || []).join(", "))}</td><td>${inp("power_w", i, p.power_w, 'type="number" min="0" style="width:80px"')}</td>
+    <td class="del"><button class="ghost" data-del="printers" data-i="${i}" title="Quitar">✕</button></td></tr>`).join("");
+}
+function bindSet(tbody, list) {
+  tbody.addEventListener("input", e => { const t = e.target, i = +t.dataset.i, k = t.dataset.k; if (k == null) return;
+    const row = SET[list][i];
+    if (k.startsWith("bed")) { row.bed = row.bed || [0,0,0]; row.bed[+k.slice(3)] = t.value; }
+    else if (k === "match") row.match = t.value.split(",").map(x => x.trim()).filter(Boolean);
+    else if (t.type === "checkbox") row[k] = t.checked;
+    else row[k] = t.value;
+    $("#s-status").textContent = "Cambios sin guardar"; });
+  tbody.addEventListener("click", e => { const b = e.target.closest("button[data-del]"); if (!b) return;
+    const row = SET[list][+b.dataset.i];
+    if (!confirm(`¿Quitar ${row.name || "esta fila"}? Los trabajos que ya la usan no cambian.`)) return;
+    SET[list].splice(+b.dataset.i, 1); renderSettings(); $("#s-status").textContent = "Cambios sin guardar"; });
+}
+bindSet($("#s-materials"), "materials"); bindSet($("#s-printers"), "printers");
+$("#s-pricing").addEventListener("input", e => { if (e.target.dataset.p) { SET.pricing[e.target.dataset.p] = e.target.value; $("#s-status").textContent = "Cambios sin guardar"; } });
+$("#s-add-mat").onclick = () => { SET.materials.push({name: "", type: "", technology: "resin", price: null}); renderSettings();
+  $("#s-materials").lastElementChild.querySelector("input").focus(); };
+$("#s-add-prn").onclick = () => { SET.printers.push({id: "", name: "", technology: "fdm", connector: "ninguno", bed: [300,300,300], match: [], power_w: 0}); renderSettings();
+  $("#s-printers").lastElementChild.querySelector("input").focus(); };
+$("#s-reset").onclick = loadSettings;
+$("#s-save").onclick = async () => {
+  const r = await fetch("/api/settings", {method:"PUT", headers:userHeaders({"Content-Type":"application/json"}), body:JSON.stringify(SET)});
+  const d = await r.json();
+  if (!r.ok) { $("#s-status").textContent = "⚠ " + d.detail; return; }
+  SET = d; renderSettings(); $("#s-status").textContent = "✓ Guardado"; await loadMeta(); };
 async function loadMirror() {
   const d = await (await fetch("/api/excel-mirror")).json(), el = $("#r-mirror");
   el.hidden = !d.enabled; if (!d.enabled) return;

@@ -323,3 +323,26 @@ def test_excel_rows_found_by_name(cfg, tmp_path):
             time.sleep(0.1)
         assert lk["by_name"]["project"] == "LEVEL - I64" and len(lk["by_name"]["matches"]) == 2
         assert c.get(f"/api/jobs/{b['id']}/preview").json()["kind"] == "none"
+
+
+def test_settings(cfg):
+    with TestClient(create_app(cfg, start_watcher=False)) as c:
+        s = c.get("/api/settings").json()
+        assert s["pricing"]["labor_eur_h"] == 80 and any(m["name"] == "Grey V5" for m in s["materials"])
+        s["materials"].append({"name": "Tough 1000", "technology": "resin", "type": "Tough 1000", "price": "199,5"})
+        s["printers"].append({"id": "form4b", "name": "Form 4 B", "technology": "resin", "connector": "formlabs",
+                              "host": "192.168.0.50", "bed": [200, 125, 210], "match": "Form 4, FORM-4-0"})
+        s["pricing"]["labor_eur_h"] = 70
+        out = c.put("/api/settings", json=s).json()
+        assert out["pricing"]["labor_eur_h"] == 70
+        meta = c.get("/api/meta").json()
+        assert "form4b" in [p["id"] for p in meta["printers"]] and "Tough 1000" in [m["name"] for m in meta["materials"]]
+        p = compute_price(cfg, material="Tough 1000", grams=None, ml=100, time_s=0, printer_id=None, labor_h=1)
+        assert round(p.material, 2) == 19.95 and p.labor == 70
+        bad = dict(s, materials=s["materials"] + [{"name": "Grey V5", "technology": "resin"}])
+        assert c.put("/api/settings", json=bad).status_code == 400
+        assert c.put("/api/settings", json=dict(s, printers=[{"id": "a b", "name": "x", "technology": "fdm"}])).status_code == 400
+    # se mantiene al reiniciar (config.yaml recién leído + ajustes.json)
+    from printflow.config import load_config
+    with TestClient(create_app(load_config(cfg.path), start_watcher=False)) as c:
+        assert c.get("/api/settings").json()["pricing"]["labor_eur_h"] == 70

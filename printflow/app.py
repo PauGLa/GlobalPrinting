@@ -31,6 +31,7 @@ from .linked import _norm as _norm_name
 from .parsers import supported_extensions
 from .preview import cached_toolpath, threemf_to_stl
 from .projects import drive_projects
+from . import settings
 
 log = logging.getLogger("printflow")
 STATIC = Path(__file__).parent / "static"
@@ -104,6 +105,7 @@ class JobPatch(BaseModel):
 
 def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> FastAPI:
     cfg = cfg or load_config()
+    settings.apply_saved(cfg)
     db = DB(cfg.data_dir / "printflow.db")
     formlabs = None
     if cfg.formlabs.get("enabled"):
@@ -441,6 +443,19 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
             raise HTTPException(400, "Archivo no válido")
         _set_link(j, path, "elegido a mano", who)
         return _job(job_id)
+
+    @app.get("/api/settings")
+    def get_settings():
+        return settings.current(cfg)
+
+    @app.put("/api/settings")
+    def put_settings(body: dict):
+        try:
+            out = settings.save(cfg, body)
+        except settings.SettingsError as e:
+            raise HTTPException(400, str(e))
+        mirror.schedule()  # nombres de impresoras en el Excel
+        return out
 
     @app.get("/api/excel-mirror")
     def excel_mirror_status():
