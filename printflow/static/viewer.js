@@ -260,7 +260,7 @@ function confirmBar(host, jobId, info) {  // pieza "posible": pedir que alguien 
   if (!info.excel || info.certain || info.kind === "none") return;
   const b = document.createElement("div");
   b.className = "v-confirm";
-  b.innerHTML = `<span>Pieza <b>posible</b>: es el archivo del Drive que más se parece (${info.file}). ¿Es esta?</span>
+  b.innerHTML = `<span>Pieza <b>posible</b> (${info.how || "la más parecida"}): ${info.file}. ¿Es esta?</span>
     <button class="primary" data-a="ok">Sí, es esta</button><button data-a="other">Elegir otra</button>`;
   b.onclick = async e => { const a = e.target.dataset.a; if (!a) return;
     if (a === "ok") { await fetch(`/api/jobs/${jobId}/link/confirm`, {method: "POST", headers: {"X-User": encodeURIComponent(document.getElementById("who")?.value || "")}}); b.remove(); }

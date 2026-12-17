@@ -316,7 +316,7 @@ def test_excel_rows_found_by_name(cfg, tmp_path):
             time.sleep(0.1)
         pv = c.get(f"/api/jobs/{a['id']}/preview").json()
         assert pv["kind"] == "mesh" and pv["file"] == "20260701_LEVEL_BODY.stl"
-        assert c.get(f"/api/jobs/{a['id']}/events").json()[0]["detail"]["cómo"] == "mismo nombre en el proyecto"
+        assert c.get(f"/api/jobs/{a['id']}/events").json()[0]["detail"]["cómo"] == "mismo nombre, en otra carpeta del proyecto"
         # sin ruta, proyecto "Level" -> carpeta "LEVEL - I64"; dos archivos distintos con ese nombre: no se elige solo
         for _ in range(50):
             lk = c.get(f"/api/jobs/{b['id']}/linked").json()
@@ -459,5 +459,5 @@ def test_form_preview_image(cfg, monkeypatch):
         r = c.get(f"/api/jobs/{job['id']}/render.png")
         assert r.status_code == 200 and r.content.startswith(b"\x89PNG")
         shot = next(b for m, p, b in calls if p.endswith("save-screenshot/"))
-        assert shot["view_type"] == "FULL_PLATFORM_WIDTH"
+        assert shot["view_type"] == "ZOOM_ON_MODELS"
         assert not any("/print/" in p for _, p, _ in calls)

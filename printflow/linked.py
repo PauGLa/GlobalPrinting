@@ -27,27 +27,70 @@ def drive_root(projects_folders) -> Path | None:
     return next((Path(f) for f in projects_folders or [] if Path(f).is_dir()), None)
 
 
-def resolve_route(route: str | None, projects_folders) -> Path | None:
-    """'G:\\Unitats compartides\\LCD Projects\\KEYA - I67\\PRINT' -> <LCD Projects de este PC>/KEYA - I67/PRINT."""
+def _dirs(folder: Path) -> list[Path]:
+    try:
+        return [d for d in folder.iterdir() if d.is_dir()]
+    except OSError:
+        return []
+
+
+def _fold(s: str) -> str:
+    """Nombre de carpeta sin espacios, guiones ni mayúsculas: 'INCAPTO - F7604' == 'INCAPTO-F7604'."""
+    return "".join(_WORD.findall(s.lower()))
+
+
+def match_dir(parent: Path, name: str) -> Path | None:
+    """La subcarpeta que corresponde a `name` aunque la hayan renombrado un poco
+    ('SECRETALIGNER_E0307' -> 'SECRETALIGNER-E03', '05_POC-MVP1-1.1' -> '05_POC-MVP1.1')."""
+    exact = parent / name
+    if exact.is_dir():
+        return exact
+    dirs, want = _dirs(parent), _fold(name)
+    if not want:
+        return None
+    for test in (lambda f: f == want,
+                 lambda f: len(min(f, want, key=len)) >= 5 and (f.startswith(want) or want.startswith(f))):
+        hits = [d for d in dirs if test(_fold(d.name))]
+        if len(hits) == 1:
+            return hits[0]
+    return None
+
+
+def _route_parts(route: str | None) -> list[str] | None:
     if not route:
         return None
     parts = PureWindowsPath(str(route).strip().strip('"')).parts
     idx = next((i for i, p in enumerate(parts) if p.strip().lower() == _ANCHOR), None)
-    root = drive_root(projects_folders)
-    if idx is None or root is None:
+    return list(parts[idx + 1:]) if idx is not None else None
+
+
+def resolve_route(route: str | None, projects_folders) -> Path | None:
+    """'G:\\Unitats compartides\\LCD Projects\\KEYA - I67\\PRINT' -> <LCD Projects de este PC>/KEYA - I67/PRINT.
+    Sigue la ruta carpeta a carpeta, tolerando renombrados; se para en la última que encuentra, pero
+    nunca en la raíz del proyecto (recorrerla entera es lento y casi nunca acierta)."""
+    parts, root = _route_parts(route), drive_root(projects_folders)
+    if not parts or root is None:
         return None
-    path = root.joinpath(*parts[idx + 1:])
-    # Si la ruta exacta ya no existe (carpeta renombrada), se sube hasta la primera que exista, pero sin
-    # llegar a la raíz del proyecto: recorrerla entera es lento y casi nunca acierta.
-    while not path.exists() and len(path.relative_to(root).parts) > 2:
-        path = path.parent
-    return path if path.exists() and len(path.relative_to(root).parts) >= 2 else None
+    path = root
+    for i, part in enumerate(parts):
+        nxt = match_dir(path, part)
+        if nxt is None:
+            if i == len(parts) - 1 and (path / part).is_file():
+                return path / part
+            break
+        path = nxt
+    return path if len(path.relative_to(root).parts) >= 2 else None
+
+
+_COPIES = re.compile(r"(\s*[x×]\s*\d+|\s*\(\d+\)|\s+copia)\s*$", re.I)
 
 
 def _norm(s: str) -> str:
-    s = s.lower()
+    """Nombre comparable: sin extensión, sin ' x3' / '(2)' / ' copia' al final, solo letras y números."""
+    s = s.lower().strip()
     for ext in (".form", ".stl", ".3mf", ".gcode", ".obj", ".step", ".stp"):
         s = s.removesuffix(ext)
+    s = _COPIES.sub("", s)
     return "".join(_WORD.findall(s))
 
 
@@ -122,7 +165,7 @@ def _key(f: Path, root: Path | None) -> str:
         return str(f)
 
 
-def best_match(cands: list[dict]) -> dict | None:
+def best_match(cands: list[dict], near: str | None = None) -> dict | None:
     """Solo se vincula sola si es seguro: un único archivo con el mismo nombre que el trabajo
     (el mismo nombre en varios formatos o copias idénticas en varias carpetas cuentan como uno)."""
     top = [c for c in cands if c["score"] == 100]
@@ -134,7 +177,20 @@ def best_match(cands: list[dict]) -> dict | None:
         by_type.setdefault(c["type"], set()).add(c["size"])
     if all(len(sizes) == 1 for sizes in by_type.values()):
         return sorted(meshes, key=lambda c: (TYPE_RANK[c["type"]], c["rel"].count("/"), c["rel"]))[0]
-    return None  # mismo nombre pero archivos distintos: que elija una persona
+    if near:  # varias versiones con el mismo nombre: vale la que está claramente más cerca de la ruta del Excel
+        want = near.split("/")
+
+        def closeness(c):
+            n = 0
+            for a, b in zip(c["key"].split("/"), want):
+                if _fold(a) != _fold(b):
+                    break
+                n += 1
+            return n
+        ranked = sorted(meshes, key=closeness, reverse=True)
+        if len(ranked) == 1 or closeness(ranked[0]) > closeness(ranked[1]):
+            return ranked[0]
+    return None  # mismo nombre pero archivos distintos y ninguno más cerca: que elija una persona
 
 
 # ---- Búsqueda por nombre en todo el proyecto (cuando la ruta del Excel ya no vale) ----
@@ -143,11 +199,9 @@ def project_dir(route: str | None, project: str | None, root: Path | None) -> Pa
     """Carpeta del proyecto en el Drive: la de la ruta, o la que se llama como el proyecto."""
     if root is None:
         return None
-    if route:
-        parts = PureWindowsPath(str(route).strip().strip('"')).parts
-        idx = next((i for i, p in enumerate(parts) if p.strip().lower() == _ANCHOR), None)
-        if idx is not None and len(parts) > idx + 1 and (root / parts[idx + 1]).is_dir():
-            return root / parts[idx + 1]
+    parts = _route_parts(route)
+    if parts and (d := match_dir(root, parts[0])):
+        return d
     if not project:
         return None
     try:

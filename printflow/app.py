@@ -361,6 +361,7 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
                 "material": j.get("material"), "placement": j.get("placement"),
                 "editable": kind == "mesh", "file": path.name if path and kind != "none" else None,
                 "certain": bool(j.get("link_certain")) if j["file_type"] == "excel" else True,
+                "how": j.get("link_note"),
                 "excel": j["file_type"] == "excel", "note": note}
 
     @app.get("/api/jobs/{job_id}/render.png")
@@ -428,7 +429,8 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
             shown = path.resolve().relative_to(root.resolve()).as_posix()
         except (ValueError, AttributeError, OSError):
             shown = str(path)
-        db.update(j["id"], {"linked_path": str(path), "placement": None, "link_certain": 1 if certain else 0})
+        db.update(j["id"], {"linked_path": str(path), "placement": None, "link_certain": 1 if certain else 0,
+                            "link_note": how})
         db.log(j["id"], "vinculado", who, {"archivo": shown, "cómo": how})
 
     def _auto_link(j: dict, wait: float = 0) -> None:
@@ -438,17 +440,28 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         if not root:
             return
         folder = _route_folder(j)
+        near = None
+        if folder:
+            try:
+                near = folder.relative_to(root).as_posix()
+            except ValueError:
+                pass
         cands = candidates(folder, j["name"], root) if folder else []
-        if (best := best_match(cands)):
-            return _set_link(j, root / best["key"], "misma carpeta que la ruta del Excel", "PrintFlow", certain=True)
-        found = _by_name(j, wait) if len(_norm_name(j["name"])) >= 6 else {"matches": [], "building": False}
-        if (best := best_match(found["matches"])):
-            return _set_link(j, root / best["key"], "mismo nombre en el proyecto", "PrintFlow", certain=True)
+        if (best := best_match(cands, near)):
+            return _set_link(j, root / best["key"], "mismo nombre, en la carpeta de la ruta del Excel", "PrintFlow", certain=True)
+        found = _by_name(j, wait) if len(_norm_name(j["name"])) >= 5 else {"matches": [], "building": False}
+        if (best := best_match(found["matches"], near)):
+            return _set_link(j, root / best["key"], "mismo nombre, en otra carpeta del proyecto", "PrintFlow", certain=True)
         if j.get("linked_path"):
             return  # ya tiene una posible: no se cambia por otra posible
-        guess = (best_guess(cands) or best_guess(found["matches"], 50) or best_guess(cands, 0))
-        if guess:
-            _set_link(j, root / guess["key"], "la más parecida (sin confirmar)", "PrintFlow", certain=False)
+        if (g := best_guess(cands)):
+            how = "nombre parecido, en la carpeta de la ruta"
+        elif (g := best_guess(found["matches"], 50)):
+            how = "nombre parecido, en otra carpeta del proyecto"
+        elif (g := best_guess(cands, 0)):
+            how = "ningún nombre se parece: es un archivo de la carpeta de la ruta"
+        if g:
+            _set_link(j, root / g["key"], how, "PrintFlow", certain=False)
 
     @app.get("/api/jobs/{job_id}/linked")
     def linked(job_id: int):

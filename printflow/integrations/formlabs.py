@@ -165,13 +165,13 @@ class FormlabsClient:
 
     # ---- imagen de un .form (para el visor) ----
     def screenshot_form(self, form: Path, out_png: Path, size: int = 1100) -> Path:
-        """PreForm abre el .form y hace una foto de la pieza sobre la plataforma de su impresora."""
+        """PreForm abre el .form y hace una foto de las piezas con sus soportes (ajustada a las piezas)."""
         out_png.parent.mkdir(parents=True, exist_ok=True)
         with _LOCK:
             scene = self._req("POST", "/load-form/", json={"file": str(Path(form).resolve())})
             sid = scene.get("id")
-            body = {"file": str(out_png.resolve()), "view_type": "FULL_PLATFORM_WIDTH",
-                    "image_size_px": size, "crop_to_models": False}
+            body = {"file": str(out_png.resolve()), "view_type": "ZOOM_ON_MODELS",
+                    "image_size_px": size, "crop_to_models": True}
             try:
                 self._req("POST", f"/scene/{sid}/save-screenshot/" if sid else "/scene/save-screenshot/", json=body)
             finally:
