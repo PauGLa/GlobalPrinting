@@ -1,0 +1,27 @@
+# Copia este archivo como config.yaml y rellena los datos. config.yaml NO se sube a GitHub.
+server:
+  host: 0.0.0.0        # accesible desde toda la red de la oficina
+  port: 8080
+  watch_folder: C:/PrintFlow/entrada
+
+pricing:
+  energy_eur_kwh: 0.20
+  labor_eur_h: 25
+  margin_pct: 30
+  failure_pct: 10
+
+materials:
+  - {name: PLA, type: fdm, eur_per_kg: 20, density_g_cm3: 1.24, diameter_mm: 1.75}
+  - {name: PETG, type: fdm, eur_per_kg: 25, density_g_cm3: 1.27, diameter_mm: 1.75}
+  - {name: Grey Resin V4, type: resin, eur_per_l: 165}
+
+printers:
+  - {id: form2, model: Form 2, connector: formlabs, serial: "", power_w: 65, eur_per_h: 0.5}
+  - {id: form3, model: Form 3, connector: formlabs, serial: "", power_w: 65, eur_per_h: 0.8}
+  - {id: form4l, model: Form 4L, connector: formlabs, serial: "", power_w: 250, eur_per_h: 2.0}
+  - {id: giga, model: OrangeStorm Giga, connector: moonraker, host: 192.168.1.X, power_w: 1000, eur_per_h: 0.6}
+  - {id: k1max, model: K1 Max, connector: moonraker, host: 192.168.1.X, power_w: 350, eur_per_h: 0.4}
+  - {id: x1, model: Sidewinder X1, connector: octoprint, host: 192.168.1.X, api_key: "", power_w: 300, eur_per_h: 0.3}
+
+formlabs:
+  preform_server: http://localhost:44388
