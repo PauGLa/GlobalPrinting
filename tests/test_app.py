@@ -461,3 +461,84 @@ def test_form_preview_image(cfg, monkeypatch):
         shot = next(b for m, p, b in calls if p.endswith("save-screenshot/"))
         assert shot["view_type"] == "ZOOM_ON_MODELS"
         assert not any("/print/" in p for _, p, _ in calls)
+
+
+def _fake_creality_ws(messages):
+    """Servidor WebSocket mínimo que imita a la K1 Max: al conectar manda sus mensajes."""
+    import base64, hashlib, json as _json, socket, struct, threading
+    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(5)
+    got = []
+
+    def serve():
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            req = b""
+            while b"\r\n\r\n" not in req:
+                req += conn.recv(4096)
+            key = [l.split(b": ")[1] for l in req.split(b"\r\n") if l.lower().startswith(b"sec-websocket-key")][0]
+            acc = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+            conn.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + b"\r\n\r\n")
+            for m in messages:
+                data = _json.dumps(m).encode()
+                head = bytes([0x81, len(data)]) if len(data) < 126 else bytes([0x81, 126]) + struct.pack(">H", len(data))
+                conn.sendall(head + data)
+            try:
+                conn.settimeout(3)
+                got.append(conn.recv(100))  # lo que mande el cliente (solo el cierre)
+            except OSError:
+                pass
+            conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return srv, got
+
+
+def test_live_status_k1_and_giga(cfg, monkeypatch):
+    """Estado en vivo: K1 Max por el WebSocket de Creality, Giga por Moonraker; el trabajo pasa solo a imprimiendo y a hecho."""
+    import httpx
+    from printflow import live
+    msgs = [{"state": 1, "printProgress": 90, "layer": 253, "TotalLayer": 285, "printJobTime": 14364, "printLeftTime": 2432,
+             "printFileName": "/usr/data/printer_data/gcodes/RiserPrint4.stl_PLA_4h39m56s.gcode", "nozzleTemp": "219.74",
+             "bedTemp0": "49.75", "err": {"errcode": 0}}, {"printLeftTime": 2431}]
+    srv, got = _fake_creality_ws(msgs)
+    port = srv.getsockname()[1]
+    monkeypatch.setattr(live, "_ws_messages", (lambda orig: lambda host, **kw: orig(host, port=port, **kw))(live._ws_messages))
+    k1 = live.creality("127.0.0.1")
+    assert k1["state"] == "imprimiendo" and k1["progress"] == 0.9 and k1["remaining_s"] == 2431
+    assert k1["file"] == "RiserPrint4.stl_PLA_4h39m56s.gcode" and k1["layer"] == [253, 285] and k1["temps"]["boquilla"] == 219.74
+    assert all(g[:1] in (b"\x88", b"") for g in got)  # al K1 solo se le manda el cierre
+
+    giga_state = {"state": "printing"}
+
+    def moon(req):
+        assert req.method == "GET"
+        if req.url.path == "/server/files/metadata":
+            return httpx.Response(200, json={"result": {"estimated_time": 1000}})
+        return httpx.Response(200, json={"result": {"status": {
+            "print_stats": {"state": giga_state["state"], "filename": "carcasa.gcode", "print_duration": 400},
+            "display_status": {"progress": 0.4}, "extruder": {"temperature": 210}, "heater_bed": {"temperature": 60}}}})
+    real_moon = live.moonraker
+    monkeypatch.setattr(live, "moonraker", lambda host: real_moon(host, httpx.Client(transport=httpx.MockTransport(moon))))
+    monkeypatch.setattr(live, "creality", lambda host: k1)
+    for p in cfg.printers:
+        if p["id"] == "giga":
+            p["host"] = "giga.local"
+        if p["id"] == "k1max":
+            p.update(host="k1.local", connector="creality")
+    app = create_app(cfg, start_watcher=False)
+    with TestClient(app) as c:
+        job = c.post(f"/api/uploads/{_upload(c, 'carcasa.gcode', GCODE.encode()).json()['token']}/confirm",
+                     json={"project": "P", "printer_id": "giga", "material": "PLA Negre"}).json()["job"]
+        d = c.get("/api/printers/live", params={"force": True}).json()["printers"]
+        assert d["k1max"]["state"] == "imprimiendo" and d["k1max"]["job_id"] is None
+        g = d["giga"]
+        assert g["state"] == "imprimiendo" and g["progress"] == 0.4 and g["remaining_s"] == 600 and g["job_id"] == job["id"]
+        assert c.get(f"/api/jobs/{job['id']}").json()["status"] == "imprimiendo"
+        giga_state["state"] = "complete"
+        c.get("/api/printers/live", params={"force": True})
+        j = c.get(f"/api/jobs/{job['id']}").json()
+        assert j["status"] == "hecho" and j["finished_at"]
+    srv.close()

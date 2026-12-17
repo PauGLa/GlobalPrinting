@@ -20,7 +20,7 @@ PRICING_KEYS = {
     "margin_pct": "Margen comercial (%)",
 }
 TECHS = ("fdm", "resin")
-CONNECTORS = ("moonraker", "formlabs", "octoprint", "usb_export", "ninguno")
+CONNECTORS = ("moonraker", "creality", "formlabs", "octoprint", "usb_export", "ninguno")
 _ID = re.compile(r"^[a-z0-9_-]{1,30}$")
 _IP = re.compile(r"^[A-Za-z0-9.\-:]{1,100}$")
 _COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")

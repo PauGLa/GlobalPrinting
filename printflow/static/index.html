@@ -109,6 +109,17 @@
   nav.views { display:flex; gap:4px; margin-left:18px; }
   nav.views button { border:none; background:transparent; color:var(--muted); padding:8px 14px; border-radius:8px; font-weight:600; }
   nav.views button.on { background:var(--blue-soft); color:var(--ink); }
+  .live { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; margin:14px 0 4px; }
+  .lp { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:11px 13px; min-width:0; }
+  .lp.click { cursor:pointer; } .lp.click:hover { border-color:var(--muted); }
+  .lp .t { display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:600; }
+  .lp .s { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; padding:2px 7px; border-radius:20px; background:var(--panel2); color:var(--muted); white-space:nowrap; }
+  .lp .s.imprimiendo { background:var(--coral); color:#fff; } .lp .s.pausada { background:#f5a524; color:#111; }
+  .lp .s.libre, .lp .s.terminado { background:#1f3a2a; color:#7ee2a8; } .lp .s.error, .lp .s.cancelada { background:#4a1d1d; color:#ff9b93; }
+  .lp .bar { height:5px; background:var(--panel2); border-radius:3px; margin:9px 0 6px; overflow:hidden; }
+  .lp .bar i { display:block; height:100%; background:var(--coral); }
+  .lp .d { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:3px; }
+  .lp .d b { color:var(--ink); font-weight:600; }
   .group-title { display:flex; align-items:center; gap:10px; margin:18px 0 8px; font-weight:600; }
   .group-title .count { color:var(--blue2); font-size:12px; }
   .group-title .tech { color:var(--muted); font-weight:400; font-size:12px; }
@@ -222,6 +233,7 @@
     <input class="search" id="q" placeholder="Buscar pieza o proyecto">
     <select id="f-printer"></select>
   </div>
+  <div class="live" id="live"></div>
   <div id="list"></div>
   </section>
 
@@ -673,13 +685,13 @@ addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#dropzone"
 $("#views").onclick = e => { const b = e.target.closest("button"); if (!b) return; VIEW = b.dataset.v;
   document.querySelectorAll("#views button").forEach(x => x.classList.toggle("on", x === b));
   $("#view-cola").hidden = VIEW !== "cola"; $("#view-registro").hidden = VIEW !== "registro"; $("#hero").hidden = VIEW !== "cola";
-  $("#view-ajustes").hidden = VIEW !== "ajustes";
+  $("#view-ajustes").hidden = VIEW !== "ajustes"; if (VIEW === "cola") loadLive();
   if (VIEW === "registro") { loadFeed(); loadMirror(); } if (VIEW === "ajustes") loadSettings(); else render(); };
 
 // ---------- Ajustes ----------
 let SET = null;
 const TECH = {fdm: "FDM", resin: "Resina"};
-const CONN = {moonraker: "Klipper (Moonraker)", formlabs: "Formlabs (PreForm)", octoprint: "OctoPrint", usb_export: "USB / tarjeta", ninguno: "Sin conexión"};
+const CONN = {moonraker: "Klipper (Moonraker)", creality: "Creality (WebSocket)", formlabs: "Formlabs (PreForm)", octoprint: "OctoPrint", usb_export: "USB / tarjeta", ninguno: "Sin conexión"};
 async function loadSettings() { SET = await (await fetch("/api/settings")).json(); renderSettings(); $("#s-status").textContent = ""; }
 const sel = (k, i, val, opts) => `<select data-k="${k}" data-i="${i}">` + Object.entries(opts).map(([v, t]) => `<option value="${v}" ${v === val ? "selected" : ""}>${esc(t)}</option>`).join("") + `</select>`;
 const inp = (k, i, val, attrs = "") => `<input data-k="${k}" data-i="${i}" value="${esc(val ?? "")}" ${attrs}>`;
@@ -760,7 +772,36 @@ $("#btn-install").onclick = () => { location.href = "/instalar-printflow.bat"; }
 $("#who").value = localStorage.getItem("pf-who") || "";
 $("#who").oninput = e => localStorage.setItem("pf-who", e.target.value);
 
-loadMeta().then(loadJobs).then(() => { if (!sessionStorage.getItem("pf-welcome")) { sessionStorage.setItem("pf-welcome", "1"); $("#welcome").showModal(); } });
+loadMeta().then(loadJobs).then(() => { loadLive(); if (!sessionStorage.getItem("pf-welcome")) { sessionStorage.setItem("pf-welcome", "1"); $("#welcome").showModal(); } });
+let LIVE = {};
+const LSTATE = {imprimiendo:"Imprimiendo", pausada:"En pausa", libre:"Libre", terminado:"Terminada", cancelada:"Cancelada", error:"Error", desconectada:"Sin conexión", sin_datos:"Sin datos"};
+async function loadLive(force) {
+  if (VIEW !== "cola" || document.hidden) return;
+  try {
+    const before = JSON.stringify(Object.values(LIVE).map(x => [x.state, x.job_id]));
+    LIVE = (await (await fetch("/api/printers/live" + (force ? "?force=true" : ""))).json()).printers || {};
+    renderLive();
+    if (before !== JSON.stringify(Object.values(LIVE).map(x => [x.state, x.job_id]))) loadJobs();  // la impresora ha cambiado un trabajo
+  } catch (e) { /* sin red: se reintenta */ }
+}
+function renderLive() {
+  $("#live").innerHTML = META.printers.map(p => {
+    const l = LIVE[p.id]; if (!l) return "";
+    const busy = ["imprimiendo","pausada"].includes(l.state);
+    const pct = l.progress != null ? Math.round(l.progress * 100) : null;
+    const t = l.temps && l.temps.boquilla != null ? `${Math.round(l.temps.boquilla)}° boquilla · ${Math.round(l.temps.cama)}° cama` : "";
+    const job = l.job_id && JOBS.find(j => j.id === l.job_id);
+    return `<div class="lp${l.job_id ? " click" : ""}" data-job="${l.job_id || ""}" title="${esc(l.text || "")}">
+      <div class="t"><span>${esc(p.name)}</span><span class="s ${l.state}">${LSTATE[l.state] || esc(l.state)}</span></div>
+      ${busy ? `<div class="bar"><i style="width:${pct ?? 0}%"></i></div>
+        <div class="d"><b>${pct != null ? pct + " %" : ""}</b>${l.remaining_s ? ` · queda ${fmtTime(l.remaining_s)}` : ""}${l.layer ? ` · capa ${l.layer[0]}/${l.layer[1]}` : ""}</div>
+        <div class="d">${job ? `<b>${esc(job.name)}</b> · nº ${job.id}` : esc(l.file || "")}</div>`
+      : `<div class="d">${esc(l.text || (l.file && l.state === "terminado" ? l.file : ""))}</div>`}
+      ${t ? `<div class="d">${t}</div>` : ""}</div>`;
+  }).join("");
+}
+$("#live").addEventListener("click", e => { const c = e.target.closest(".lp.click"); if (c) openJob(+c.dataset.job); });
+setInterval(() => loadLive(), 10000);
 setInterval(() => { if (!$("#dlg").open && !$("#up").open && !$("#viewer").open) loadJobs(); }, 15000);
 </script>
 </body>

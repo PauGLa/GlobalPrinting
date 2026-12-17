@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .config import Config, load_config
+from .live import LiveStatus
 from .db import DB, MESH_TYPES, PRIORITIES, QUALITIES, STATUSES, SUPPORTS
 from .excel_mirror import ExcelMirror
 from .ingest import Ingestor
@@ -603,6 +604,50 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
             except (httpx.HTTPError, ValueError) as e:
                 return {"online": False, "text": f"No responde ({e.__class__.__name__})"}
         return {"online": None, "text": "Esta impresora no tiene conexión configurada"}
+
+    live = LiveStatus(cfg, lambda: _formlabs() if cfg.formlabs.get("enabled") else None)
+
+    def _fkey(name: str | None) -> str:
+        return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+    def _live_job(printer_id: str, file: str | None) -> dict | None:
+        """El trabajo de PrintFlow que corresponde al archivo que está imprimiendo la impresora."""
+        fk = _fkey(file)
+        if len(fk) < 4:
+            return None
+        best = None
+        for j in db.list({"printer_id": printer_id}, limit=500):
+            if j["status"] not in ("pendiente", "en_cola", "imprimiendo", "hecho") or j["file_type"] == "excel":
+                continue
+            for cand in (j.get("name"), Path(j.get("file_name") or "").stem):
+                k = _fkey(cand)
+                if len(k) >= 4 and (fk.startswith(k) or k.startswith(fk)):
+                    rank = (j["status"] != "hecho", len(k))
+                    if not best or rank > best[0]:
+                        best = (rank, j)
+        return best[1] if best else None
+
+    def _sync_jobs(data: dict) -> None:
+        """Pone en "imprimiendo" el trabajo que la impresora está haciendo y en "hecho" cuando lo termina."""
+        now = datetime.now().isoformat(timespec="seconds")
+        for pid, st in data["printers"].items():
+            j = _live_job(pid, st.get("file")) if st.get("file") else None
+            st["job_id"] = j["id"] if j else None
+            if not j:
+                continue
+            if st["state"] in ("imprimiendo", "pausada") and j["status"] in ("pendiente", "en_cola"):
+                db.update(j["id"], {"status": "imprimiendo", "started_at": j.get("started_at") or now})
+                db.log(j["id"], "estado", "impresora", {"de": j["status"], "a": "imprimiendo"})
+            elif st["state"] == "terminado" and j["status"] == "imprimiendo":
+                db.update(j["id"], {"status": "hecho", "finished_at": now})
+                db.log(j["id"], "estado", "impresora", {"de": "imprimiendo", "a": "hecho"})
+
+    @app.get("/api/printers/live")
+    def printers_live(force: bool = False):
+        """Estado de todas las impresoras (solo lectura). Se guarda unos segundos."""
+        data = live.get(force)
+        _sync_jobs(data)
+        return data
 
     @app.get("/api/settings")
     def get_settings():
