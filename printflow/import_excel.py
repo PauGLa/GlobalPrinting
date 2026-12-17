@@ -78,6 +78,29 @@ def _material(cfg: Config, raw, tech: str | None) -> str | None:
     return raw  # se conserva tal cual (p. ej. "Grey V5") para no perder el dato
 
 
+def _excel_unit_price(r: dict) -> float | None:
+    """€/l o €/kg que aplicó el Excel en esa fila (Cost / cantidad x 1000). Así el coste del histórico
+    es exactamente el del Excel, aunque la fila use un precio distinto del catálogo (p. ej. =0.13*ml)."""
+    cost = r.get("cost (€)")
+    amount = _num(r.get("ml") if "ml" in r else r.get("g") if "g" in r else r.get("ml   /   g"))
+    if isinstance(cost, (int, float)) and not isinstance(cost, bool) and amount:
+        return cost / amount * 1000
+    return None
+
+
+def _fix_price(cfg: Config, db: DB, job: dict, unit: float | None) -> bool:
+    """Reimportar corrige el coste de filas ya importadas (sin tocar nada más)."""
+    if unit is None or job.get("material_price") is not None:
+        return False
+    db.update(job["id"], {"material_price": unit})
+    price = compute_price(cfg, material=job["material"], grams=job["filament_g"], ml=job["volume_ml"],
+                          time_s=job["est_time_s"], printer_id=job["printer_id"], labor_h=job.get("labor_h") or 0,
+                          unit_price=unit, technology=job["technology"])
+    db.update(job["id"], {"cost_material": price.material, "cost_total": price.total,
+                          "cost_detail": json.dumps(price.to_dict())})
+    return True
+
+
 def _rows(ws, header_row: int = 1):
     heads = [str(c.value).strip().lower() if c.value is not None else "" for c in ws[header_row]]
     for i, row in enumerate(ws.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):
@@ -95,7 +118,7 @@ def import_workbook(cfg: Config, db: DB, path, who: str = "Excel") -> dict:
 
 
 def _import(cfg: Config, db: DB, wb, who: str) -> dict:
-    stats = {"importadas": 0, "ya_estaban": 0, "por_hoja": {}}
+    stats = {"importadas": 0, "ya_estaban": 0, "precios_corregidos": 0, "por_hoja": {}}
     for sheet in wb.sheetnames:
         ws = wb[sheet]
         head = [str(c.value or "").strip().lower() for c in next(ws.iter_rows(min_row=1, max_row=1))]
@@ -109,8 +132,10 @@ def _import(cfg: Config, db: DB, wb, who: str) -> dict:
             if not name or str(name).startswith("="):
                 continue
             key = f"excel:{sheet}:{i}"
-            if db.find_by_hash(key):
+            if old := db.find_by_hash(key):
                 stats["ya_estaban"] += 1
+                if _fix_price(cfg, db, old[0], _excel_unit_price(r)):
+                    stats["precios_corregidos"] += 1
                 continue
             printer_raw = str(r.get("printer") or "").strip().lower()
             printer_id = PRINTER.get(printer_raw)
@@ -137,7 +162,9 @@ def _import(cfg: Config, db: DB, wb, who: str) -> dict:
             warns = []
             if not status_raw:
                 warns.append("Estado no indicado en el Excel")
-            price = compute_price(cfg, material=material, grams=grams, ml=ml, time_s=time_s, printer_id=printer_id)
+            unit = _excel_unit_price(r)
+            price = compute_price(cfg, material=material, grams=grams, ml=ml, time_s=time_s, printer_id=printer_id,
+                                  unit_price=unit, technology=tech)
             row = {
                 "created_at": (_date(r.get("demanat")) or _date(r.get("started")) or date.today().isoformat()) + "T00:00:00",
                 "created_by": "Excel", "name": str(name).strip(), "file_name": str(name).strip(), "file_type": "excel",
@@ -145,6 +172,7 @@ def _import(cfg: Config, db: DB, wb, who: str) -> dict:
                 "status": status, "failure_reason": failure, "technology": tech, "printer_id": printer_id,
                 "material": material, "filament_g": grams, "volume_ml": ml, "est_time_s": time_s,
                 "cost_material": price.material, "cost_total": price.total, "cost_detail": json.dumps(price.to_dict()),
+                "material_price": unit,
                 "requested_at": _date(r.get("demanat")), "due_at": _date(r.get("entrega desitjada")),
                 "started_at": _date(r.get("iniciat") or r.get("started")),
                 "finished_at": _date(r.get("entrega prevista") or r.get("delivered")),

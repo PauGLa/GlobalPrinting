@@ -71,7 +71,9 @@ CREATE INDEX IF NOT EXISTS ix_jobs_hash ON jobs(file_hash);
 CREATE INDEX IF NOT EXISTS ix_jobs_status ON jobs(status);
 """
 
-MIGRATIONS = [("quality", "TEXT"), ("supports", "TEXT"), ("placement", "TEXT")]
+MIGRATIONS = [("quality", "TEXT"), ("supports", "TEXT"), ("placement", "TEXT"),
+              ("material_price", "REAL"),  # €/kg o €/l fijado (p. ej. el que aplicó el Excel antiguo)
+              ("linked_path", "TEXT")]     # archivo de la pieza en el Drive (filas del Excel)
 QUALITIES = ("rigida", "estandar", "rapida", "flexible")
 SUPPORTS = ("ninguno", "normales", "arbol")
 MESH_TYPES = ("stl", "obj", "step", "stp")

@@ -124,6 +124,10 @@
   .ev .when { color:var(--muted); font-size:11px; }
   .ev.estado { border-color:var(--blue); } .ev.creado { border-color:var(--ok); } .ev.borrado { border-color:var(--bad); }
   .history { display:grid; gap:2px; max-height:180px; overflow:auto; }
+  .cands { display:grid; gap:4px; max-height:170px; overflow:auto; }
+  .cands button { text-align:left; display:flex; gap:8px; align-items:center; padding:6px 10px; }
+  .cands button.on { border-color:var(--accent, #3b82f6); }
+  .cands .tag { font-size:11px; padding:1px 6px; border-radius:8px; background:#1e3a8a; color:#fff; }
   .filters2 { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center; }
   .filters2 input, .filters2 select { width:auto; }
   @media (max-width:1000px) { .reg { grid-template-columns:1fr; } }
@@ -222,6 +226,7 @@
     </div>
     <div class="field" id="d-failure-box" hidden><label>Motivo del fallo</label><input id="d-failure_reason" placeholder="Failed half-way, base unlocked…"></div>
     <div class="field"><label>Observaciones</label><textarea id="d-notes" rows="2"></textarea></div>
+    <div class="field" id="d-link-box" hidden><label>Pieza en el Drive</label><div id="d-link" class="muted">Buscando…</div></div>
     <div class="muted" style="font-size:12px" id="d-cost"></div>
     <div class="field"><label>Historial</label><div class="history" id="d-history"></div></div>
   </div>
@@ -485,6 +490,8 @@ async function openJob(id) {
   const c = j.cost_detail || {};
   $("#d-cost").textContent = `Material ${fmtEur(c.material)} · amortización ${fmtEur(c.amortization)} · mano de obra ${fmtEur(c.labor)} · energía ${fmtEur(c.energy)} = ${fmtEur(c.total)}`;
   $("#d-file").href = `/api/jobs/${id}/file`;
+  $("#d-link-box").hidden = j.file_type !== "excel";
+  if (j.file_type === "excel") loadLinked(id);
   const ev = await (await fetch(`/api/jobs/${id}/events`)).json();
   $("#d-history").innerHTML = ev.map(e => evHtml(e, false)).join("") || `<div class="muted">Sin historial</div>`;
   $("#dlg").showModal();
@@ -498,6 +505,24 @@ $("#d-save").onclick = async () => {
   $("#dlg").close(); await loadMeta(); loadJobs(); if (VIEW === "registro") loadFeed();
 };
 $("#d-close").onclick = () => $("#dlg").close();
+async function loadLinked(id) {
+  const box = $("#d-link"); box.textContent = "Buscando en el Drive…";
+  await fetch(`/api/jobs/${id}/preview`);  // vincula sola si hay un archivo con el mismo nombre
+  const d = await (await fetch(`/api/jobs/${id}/linked`)).json();
+  if (JOB.id != id) return;
+  if (!d.drive) { box.textContent = "El Drive no está disponible en el PC donde corre PrintFlow."; return; }
+  if (!d.folder) { box.innerHTML = `No se encuentra la carpeta de la ruta del Excel:<br><code>${esc(d.route || "sin ruta")}</code>`; return; }
+  const cur = d.linked ? d.linked.replace(/\\/g, "/").split("/").pop() : null;
+  const kb = n => n > 1e6 ? (n/1e6).toFixed(1) + " MB" : Math.round(n/1e3) + " KB";
+  box.innerHTML = `<div style="font-size:12px;margin-bottom:6px" title="${esc(d.folder)}">${cur ? "✓ Vinculada: <b>" + esc(cur) + "</b> · " : ""}${d.candidates.length} archivo(s) en la carpeta</div>` +
+    (d.candidates.length ? `<div class="cands">` + d.candidates.map(c =>
+      `<button class="ghost ${cur === c.name ? "on" : ""}" data-rel="${esc(c.rel)}">${c.score === 100 ? '<span class="tag">mismo nombre</span>' : ""}<span>${esc(c.rel)}</span><span class="muted" style="margin-left:auto">${kb(c.size)}</span></button>`).join("") + `</div>`
+      : `<div>No hay STL, 3MF ni gcode en esa carpeta.</div>`);
+}
+$("#d-link").onclick = async e => { const b = e.target.closest("button[data-rel]"); if (!b) return;
+  const r = await fetch(`/api/jobs/${JOB.id}/link`, {method:"POST", headers:userHeaders({"Content-Type":"application/json"}), body:JSON.stringify({rel: b.dataset.rel})});
+  if (!r.ok) { alert((await r.json()).detail); return; }
+  const v = await import("/viewer.js"); $("#dlg").close(); v.openViewer(JOB.id, JOB.name); };
 $("#d-delete").onclick = async () => { if (confirm("¿Borrar este trabajo?")) { await fetch(`/api/jobs/${JOB.id}`, {method:"DELETE", headers:userHeaders()}); $("#dlg").close(); loadJobs(); } };
 
 // ---------- Eventos generales ----------

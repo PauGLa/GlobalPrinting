@@ -18,7 +18,7 @@ server:
   excel_mirror: "{drive}/PrintFlow - Registro.xlsx"
 
 pricing:
-  energy_eur_kwh: 0.20
+  energy_eur_kwh: 0          # el Excel no cobra luz; pon p. ej. 0.20 para sumarla
   labor_eur_h: 80            # "cost manipulació" del Excel (80 €/h)
   amortization_material_factor: 2.0   # "amortització" del Excel = 2 x coste de material
   margin_pct: 0

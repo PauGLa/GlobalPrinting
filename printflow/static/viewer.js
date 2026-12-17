@@ -174,7 +174,7 @@ export async function openViewer(jobId, title) {
   closeViewer();
   const info = await (await fetch(`/api/jobs/${jobId}/preview`)).json();
   el("v-title").textContent = title;
-  el("v-sub").textContent = `${info.printer || "Sin impresora"} · cama ${info.bed.join(" × ")} mm`;
+  el("v-sub").textContent = `${info.printer || "Sin impresora"} · cama ${info.bed.join(" × ")} mm` + (info.file ? ` · ${info.file}` : "");
   el("v-layer").hidden = true; el("v-layer-label").textContent = "";
   el("v-edit").hidden = true; el("v-status").textContent = "";
   el("viewer").showModal();

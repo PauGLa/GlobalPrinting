@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import csv
 import io
 import json
@@ -24,6 +25,7 @@ from .config import Config, load_config
 from .db import DB, MESH_TYPES, PRIORITIES, QUALITIES, STATUSES, SUPPORTS
 from .excel_mirror import ExcelMirror
 from .ingest import Ingestor
+from .linked import VIEWABLE, best_match, candidates, drive_root, resolve_route
 from .parsers import supported_extensions
 from .preview import cached_toolpath, threemf_to_stl
 from .projects import drive_projects
@@ -75,6 +77,10 @@ class UploadConfirm(BaseModel):
     created_by: str = ""
     source_path: str = ""
     allow_duplicate: bool = False
+
+
+class LinkBody(BaseModel):
+    rel: str | None = None  # archivo dentro de la carpeta de la ruta; vacío = desvincular
 
 
 class JobPatch(BaseModel):
@@ -245,6 +251,8 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
             fields["finished_at"] = now
         changes = {k: [j.get(k), v] for k, v in fields.items()
                    if k not in ("started_at", "finished_at") and j.get(k) != v and not (j.get(k) in (None, "") and v in (None, ""))}
+        if fields.get("material") != j.get("material") and "material" in fields:
+            fields["material_price"] = None  # material nuevo -> precio del catálogo
         if "placement" in fields:
             fields["placement"] = json.dumps(fields["placement"]) if fields["placement"] else None
         db.update(job_id, fields)
@@ -278,10 +286,10 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
     @app.get("/api/jobs/{job_id}/file")
     def download(job_id: int):
         j = _job(job_id)
-        p = Path(j["stored_path"] or "")
-        if not p.exists():
+        p = Path(j["stored_path"] or j.get("linked_path") or "")
+        if not p.is_file():
             raise HTTPException(404, "Archivo no encontrado")
-        return FileResponse(p, filename=j["file_name"])
+        return FileResponse(p, filename=p.name if j["file_type"] == "excel" else j["file_name"])
 
     @app.post("/api/import/excel")
     async def import_excel(file: UploadFile = File(...), x_user: str | None = Header(default=None)):
@@ -310,40 +318,95 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
     def all_events(limit: int = 100):
         return db.events(limit=min(limit, 1000))
 
+    def _view_file(j: dict) -> tuple[Path | None, str | None, str]:
+        """Archivo que enseña el visor: el subido o, en filas del Excel, el vinculado del Drive."""
+        if j["file_type"] == "excel":
+            if not j.get("linked_path"):
+                return None, None, ""
+            path = Path(j["linked_path"])
+            return path, VIEWABLE.get(path.suffix.lower()), "lnk-" + hashlib.sha1(str(path).encode()).hexdigest()[:16]
+        return Path(j["stored_path"]) if j.get("stored_path") else None, j["file_type"], j["file_hash"]
+
     @app.get("/api/jobs/{job_id}/preview")
     def preview(job_id: int):
         """Qué puede mostrar el visor para este trabajo."""
         j = _job(job_id)
+        if j["file_type"] == "excel" and not j.get("linked_path"):
+            _auto_link(j)
+            j = _job(job_id)
         p = cfg.printer(j["printer_id"]) or {}
-        ft = j["file_type"]
+        path, ft, _ = _view_file(j)
+        if path is not None and not path.exists():
+            ft = None
         kind = "toolpath" if ft == "gcode" else "mesh" if ft in ("stl", "3mf") else "none"
+        note = None
+        if kind == "none":
+            note = ("Impresión del Excel antiguo: no se ha encontrado la pieza en el Drive. "
+                    "Elige el archivo en la ficha (Pieza en el Drive)." if j["file_type"] == "excel"
+                    else "Los .form solo se pueden ver en PreForm por ahora")
         return {"kind": kind, "bed": p.get("bed") or [300, 300, 300], "printer": p.get("name"),
                 "technology": j["technology"], "placement": j.get("placement"),
-                "editable": kind == "mesh",
-                "note": None if kind != "none" else ("Impresión importada del Excel: no hay archivo" if ft == "excel"
-                                                     else "Los .form solo se pueden ver en PreForm por ahora")}
+                "editable": kind == "mesh", "file": path.name if path and kind != "none" else None, "note": note}
 
     @app.get("/api/jobs/{job_id}/toolpath.json")
     def toolpath(job_id: int):
-        j = _job(job_id)
-        if j["file_type"] != "gcode":
+        path, ft, key = _view_file(_job(job_id))
+        if ft != "gcode" or not path:
             raise HTTPException(400, "Solo para gcode")
-        data = cached_toolpath(Path(j["stored_path"]), cfg.data_dir / "previews", j["file_hash"])
+        data = cached_toolpath(path, cfg.data_dir / "previews", key)
         return Response(data, media_type="application/json")
 
     @app.get("/api/jobs/{job_id}/mesh.stl")
     def mesh(job_id: int):
-        j = _job(job_id)
-        path = Path(j["stored_path"])
-        if j["file_type"] == "stl":
+        path, ft, key = _view_file(_job(job_id))
+        if ft == "stl" and path:
             return FileResponse(path, media_type="model/stl")
-        if j["file_type"] == "3mf":
-            cache = cfg.data_dir / "previews" / f"{j['file_hash']}.stl"
+        if ft == "3mf" and path:
+            cache = cfg.data_dir / "previews" / f"{key}.stl"
             if not cache.exists():
                 cache.parent.mkdir(parents=True, exist_ok=True)
                 cache.write_bytes(threemf_to_stl(path))
             return FileResponse(cache, media_type="model/stl")
         raise HTTPException(400, "Sin malla para este formato")
+
+    # ---- Piezas del Excel antiguo: buscar su archivo en el Drive ----
+    def _route_folder(j: dict) -> Path | None:
+        return resolve_route(j.get("source_path"), cfg.server.get("projects_folders"))
+
+    def _auto_link(j: dict) -> None:
+        folder = _route_folder(j)
+        if folder and (best := best_match(candidates(folder, j["name"]))):
+            base = folder if folder.is_dir() else folder.parent
+            db.update(j["id"], {"linked_path": str(base / best["rel"])})
+            db.log(j["id"], "vinculado", "PrintFlow", {"archivo": best["rel"]})
+
+    @app.get("/api/jobs/{job_id}/linked")
+    def linked(job_id: int):
+        j = _job(job_id)
+        folder = _route_folder(j)
+        return {"route": j.get("source_path"), "folder": str(folder) if folder else None,
+                "drive": bool(drive_root(cfg.server.get("projects_folders"))),
+                "linked": j.get("linked_path"),
+                "candidates": candidates(folder, j["name"])[:40] if folder else []}
+
+    @app.post("/api/jobs/{job_id}/link")
+    def link(job_id: int, body: LinkBody, x_user: str | None = Header(default=None)):
+        j = _job(job_id)
+        if j["file_type"] != "excel":
+            raise HTTPException(400, "Solo para impresiones del Excel antiguo")
+        path = None
+        if body.rel:
+            folder = _route_folder(j)
+            if not folder:
+                raise HTTPException(400, "No se encuentra la carpeta de la ruta en el Drive")
+            base = (folder if folder.is_dir() else folder.parent).resolve()
+            path = (base / body.rel).resolve()
+            if base not in path.parents or not path.is_file() or path.suffix.lower() not in VIEWABLE:
+                raise HTTPException(400, "Archivo no válido")
+        db.update(job_id, {"linked_path": str(path) if path else None, "placement": None})
+        db.log(job_id, "vinculado" if path else "desvinculado", unquote(x_user) if x_user else None,
+               {"archivo": body.rel} if path else None)
+        return _job(job_id)
 
     @app.get("/api/excel-mirror")
     def excel_mirror_status():

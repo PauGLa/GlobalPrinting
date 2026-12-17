@@ -158,7 +158,8 @@ class Ingestor:
         """Recalcula el coste tras cambiar material, impresora, gramos o mano de obra."""
         j = self.db.get(job_id)
         price = compute_price(self.cfg, material=j["material"], grams=j["filament_g"], ml=j["volume_ml"],
-                              time_s=j["est_time_s"], printer_id=j["printer_id"], labor_h=j["labor_h"] or 0)
+                              time_s=j["est_time_s"], printer_id=j["printer_id"], labor_h=j["labor_h"] or 0,
+                              unit_price=j.get("material_price"), technology=j.get("technology"))
         self.db.update(job_id, {"cost_material": price.material, "cost_total": price.total,
                                 "cost_detail": json.dumps(price.to_dict())})
         return self.db.get(job_id)

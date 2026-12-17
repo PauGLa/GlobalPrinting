@@ -28,9 +28,14 @@ def test_matching(cfg):
 
 def test_price_matches_excel(cfg):
     # Excel: cost = ml/1000 * €/l ; amortització = 2 x cost ; manipulació = h x 80
-    p = compute_price(cfg, material="Flexible 80A", grams=None, ml=125.36, time_s=0, printer_id=None, labor_h=2)
+    # (hoja "càlculs pm", Keya: 125,36 ml a 240,79 €/l y 2 h -> 250,56 €). El Excel no suma luz.
+    p = compute_price(cfg, material="Flexible 80A", grams=None, ml=125.36, time_s=5 * 3600, printer_id="form4l", labor_h=2)
     assert round(p.material, 2) == 30.19 and round(p.amortization, 2) == 60.37 and p.labor == 160
-    assert round(p.total, 2) == 250.56
+    assert p.energy == 0 and round(p.total, 2) == 250.56
+    # precio fijado de una fila histórica (=0.13*ml en el Excel) y material fuera del catálogo
+    p = compute_price(cfg, material="Grey V5", grams=None, ml=329.79, time_s=None, printer_id=None,
+                      unit_price=130, technology="resin")
+    assert round(p.material, 4) == 42.8727
 
 
 def _upload(c, name, data):
@@ -211,3 +216,49 @@ def test_excel_mirror_off(cfg):
     with TestClient(create_app(cfg, start_watcher=False)) as c:
         assert c.get("/api/excel-mirror").json()["enabled"] is False
         assert c.post("/api/excel-mirror/refresh").status_code == 400
+
+
+def test_excel_rows_link_drive_files(cfg, tmp_path):
+    import struct
+
+    import openpyxl
+    drive = tmp_path / "Shared drives" / "LCD Projects"
+    folder = drive / "KEYA - I67" / "3_MODELING" / "PRINT_260810"
+    (folder / "sub").mkdir(parents=True)
+    tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0)
+    stl = b"\0" * 80 + struct.pack("<I", 1) + tri
+    (folder / "KEYA_PRUEBA_97ML.stl").write_bytes(stl)
+    (folder / "sub" / "otra_pieza_v2.stl").write_bytes(stl)
+    (folder / "KEYA_PRUEBA_97ML.form").write_bytes(b"x")  # no se puede ver: no sale en la lista
+    (tmp_path / "secreto.stl").write_bytes(stl)
+    cfg.server["projects_folders"] = [str(drive)]
+    route = r"G:\Unitats compartides\LCD Projects\KEYA - I67\3_MODELING\PRINT_260810"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "RESINA"
+    ws.append(["Num", "Prioritat", "Nom", "Projecte", "Demanat", "Entrega desitjada", "Iniciat", "Entrega prevista",
+               "Estat", "Impressió", "Ruta", "Resina", "ml", "Cost (€)"])
+    ws.append([1, "Mitja", "KEYA_PRUEBA_97ML.form", "KEYA", None, None, None, None, "Fet", None, route, "Grey pro", 97, 12.61])
+    ws.append([2, "Mitja", "otra_pieza", "KEYA", None, None, None, None, "Fet", None, route + r"\renombrada", "Grey pro", 10, None])
+    path = tmp_path / "x.xlsx"
+    wb.save(path)
+    with TestClient(create_app(cfg, start_watcher=False)) as c:
+        c.post("/api/import/excel", files={"file": ("x.xlsx", path.open("rb"))})
+        jobs = {j["name"]: j for j in c.get("/api/jobs").json()}
+        a, b = jobs["KEYA_PRUEBA_97ML.form"], jobs["otra_pieza"]
+        # coste histórico igual que el Excel (0,13 €/ml), no el del catálogo
+        assert round(a["cost_material"], 2) == 12.61
+        # mismo nombre -> se vincula sola y se ve en 3D
+        pv = c.get(f"/api/jobs/{a['id']}/preview").json()
+        assert pv["kind"] == "mesh" and pv["file"] == "KEYA_PRUEBA_97ML.stl"
+        assert c.get(f"/api/jobs/{a['id']}/mesh.stl").content == stl
+        assert c.get(f"/api/jobs/{a['id']}/events").json()[0]["action"] == "vinculado"
+        # carpeta renombrada -> se usa la superior; sin nombre igual hay que elegir
+        assert c.get(f"/api/jobs/{b['id']}/preview").json()["kind"] == "none"
+        lk = c.get(f"/api/jobs/{b['id']}/linked").json()
+        assert lk["folder"] == str(folder) and [x["rel"] for x in lk["candidates"]][0] == "sub/otra_pieza_v2.stl"
+        assert "KEYA_PRUEBA_97ML.form" not in [x["name"] for x in lk["candidates"]]
+        assert c.post(f"/api/jobs/{b['id']}/link", json={"rel": "../../../../../secreto.stl"}).status_code == 400
+        assert c.post(f"/api/jobs/{b['id']}/link", json={"rel": "sub/otra_pieza_v2.stl"}).status_code == 200
+        assert c.get(f"/api/jobs/{b['id']}/preview").json()["kind"] == "mesh"
+        assert c.get(f"/api/jobs/{b['id']}/file").content == stl
