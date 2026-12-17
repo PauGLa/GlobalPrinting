@@ -4,3 +4,4 @@ python-multipart>=0.0.9
 pyyaml>=6.0
 watchdog>=4.0
 httpx>=0.27
+openpyxl>=3.1

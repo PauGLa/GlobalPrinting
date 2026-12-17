@@ -141,3 +141,33 @@ def test_history(cfg):
         assert ev[0]["detail"]["material"] == {"antes": "PLA Negre", "ahora": "PLA Blanc"}
         c.delete(f"/api/jobs/{job['id']}", headers={"X-User": "Pau"})
         assert c.get("/api/events").json()[0]["action"] == "borrado"
+
+
+def test_import_excel(cfg, tmp_path):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "RESINA"
+    ws.append(["Num", "Prioritat", "Nom", "Projecte", "Demanat", "Entrega desitjada", "Iniciat", "Entrega prevista",
+               "Estat", "Impressió", "Ruta", "Resina", "ml", "Cost (€)"])
+    from datetime import datetime
+    ws.append([1, "Alta", "pieza_a", "SUMI", datetime(2026, 11, 30), None, None, None, "Fet", None, None, "Grey pro", 100, None])
+    ws.append([2, "Baixa", "pieza_b", "SUMI", datetime(2026, 12, 1), None, None, None, "FAILED", "Failed half-way", None, "Silicone 40AV", 10, None])
+    d = wb.create_sheet("Delphos")
+    d.append(["Nº", "PRIORITY", "FASE", "NAME", "UNIT", "KIT", "STARTED", "DELIVERED", "TIME", "STATUS", "ROUTE", "PRINTER", "MATERIAL", "ml   /   g"])
+    d.append(["=ROW()-1", "MITJANA", "MVP2", "cover", "ICE", "Kit", datetime(2026, 11, 10), None, "1d14h53'", "Fet",
+              r"G:\Unitats compartides\LCD Projects\DELPHOS - H91\05", "ELEGOO", "PLA NEGRE", 2161.81])
+    path = tmp_path / "x.xlsx"
+    wb.save(path)
+    app = create_app(cfg, start_watcher=False)
+    with TestClient(app) as c:
+        r = c.post("/api/import/excel", files={"file": ("x.xlsx", path.open("rb"))}).json()
+        assert r["importadas"] == 3 and r["por_hoja"] == {"RESINA": 2, "Delphos": 1}
+        assert c.post("/api/import/excel", files={"file": ("x.xlsx", path.open("rb"))}).json()["ya_estaban"] == 3
+        jobs = {j["name"]: j for j in c.get("/api/jobs").json()}
+        a, b, cov = jobs["pieza_a"], jobs["pieza_b"], jobs["cover"]
+        assert a["material"] == "Grey Pro" and a["volume_ml"] == 100 and round(a["cost_material"], 2) == 21.18 and a["status"] == "hecho"
+        assert b["status"] == "fallido" and b["failure_reason"] == "Failed half-way" and b["material"] == "Silicone 40A"
+        assert cov["printer_id"] == "giga" and cov["filament_g"] == 2161.81 and cov["est_time_s"] == (38 * 60 + 53) * 60
+        assert cov["project"] == "DELPHOS - H91" and cov["priority"] == "Mitja" and "MVP2" in cov["tags"]
+        assert c.get(f"/api/jobs/{a['id']}/preview").json()["kind"] == "none"

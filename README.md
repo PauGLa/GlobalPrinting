@@ -50,6 +50,10 @@ No instala nada más; todos trabajan sobre el mismo servidor y la misma base de 
 - La carpeta vigilada solo acepta archivos ya laminados (gcode, 3mf, form); los STL solo desde la web.
 - Ordena los archivos en `data/files/{proyecto}/{tecnología}/{material}/` (configurable).
 
+## Importar el Excel antiguo
+Registro > **Importar Excel** (o `python -m printflow.import_excel "Impressió 3D Lúcid.xlsx"`). Lee las hojas RESINA, FDM y
+Delphos; se puede repetir sin duplicar filas.
+
 ## Pruebas
 ```
 pip install -r requirements-dev.txt

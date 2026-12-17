@@ -115,6 +115,8 @@
   table.db th { position:sticky; top:0; background:var(--panel2); color:var(--muted); font-weight:600; text-align:left; padding:9px 10px; cursor:pointer; white-space:nowrap; z-index:1; }
   table.db td { padding:8px 9px; border-top:1px solid var(--line); white-space:nowrap; max-width:240px; overflow:hidden; text-overflow:ellipsis; }
   table.db tr:hover td { background:#111826; cursor:pointer; }
+  table.db tr.colf th { top:37px; padding:4px 6px; cursor:default; }
+  table.db tr.colf input { padding:4px 6px; font-size:12px; min-width:60px; border-radius:6px; }
   table.db tfoot td { position:sticky; bottom:0; background:var(--panel2); font-weight:600; }
   .feed { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; max-height:calc(100vh - 230px); overflow:auto; }
   .feed h3 { margin:0 0 8px; font-size:14px; }
@@ -161,7 +163,9 @@
       <select id="r-project"></select>
       <label class="muted" style="font-size:12px">Desde <input type="date" id="r-from"></label>
       <label class="muted" style="font-size:12px">Hasta <input type="date" id="r-to"></label>
-      <button class="ghost" id="r-export" style="margin-left:auto">Exportar esta vista (CSV)</button>
+      <button class="ghost" id="r-clear">Quitar filtros</button>
+      <button class="ghost" id="r-import" style="margin-left:auto">Importar Excel</button><input type="file" id="r-import-file" accept=".xlsx,.xlsm" hidden>
+      <button class="ghost" id="r-export">Exportar esta vista (CSV)</button>
     </div>
     <div class="reg">
       <div class="tablewrap"><table class="db"><thead id="r-head"></thead><tbody id="r-body"></tbody><tfoot id="r-foot"></tfoot></table></div>
@@ -177,7 +181,8 @@
   <div class="dlg-head"><h2 id="up-title">Nuevo trabajo</h2><span class="muted" id="up-count"></span></div>
   <div class="dlg-body">
     <div class="detected" id="up-detected"></div>
-    <div class="field"><label>Proyecto <span class="req">*</span></label><input id="up-project" list="projects" placeholder="Ej. SUMI LABS - I85"></div>
+    <div class="field"><label>Proyecto <span class="req">*</span></label><select id="up-project"></select>
+      <input id="up-project-new" placeholder="Nombre del proyecto nuevo" hidden style="margin-top:6px"></div>
     <div class="grid2">
       <div class="field"><label>Impresora <span class="req">*</span></label><select id="up-printer"></select></div>
       <div class="field"><label>Material <span class="req">*</span></label><select id="up-material"></select></div>
@@ -210,7 +215,8 @@
     <div class="grid2">
       <div class="field"><label>Impresora</label><select id="d-printer_id"></select></div>
       <div class="field"><label>Material</label><select id="d-material"></select></div>
-      <div class="field"><label>Proyecto</label><input id="d-project" list="projects"></div>
+      <div class="field"><label>Proyecto</label><select id="d-project"></select>
+        <input id="d-project-new" placeholder="Nombre del proyecto nuevo" hidden style="margin-top:6px"></div>
       <div class="field"><label>Mano de obra (horas)</label><input type="number" step="0.25" min="0" id="d-labor_h"></div>
     </div>
     <div class="field" id="d-failure-box" hidden><label>Motivo del fallo</label><input id="d-failure_reason" placeholder="Failed half-way, base unlocked…"></div>
@@ -279,6 +285,16 @@ function options(sel, items, placeholder, value) {
   sel.innerHTML = (placeholder ? `<option value="">${placeholder}</option>` : "") + items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
   sel.value = value ?? "";
 }
+const NEW_PROJECT = "__nuevo__";
+function projectSelect(prefix, value) {
+  const sel = $(`#${prefix}-project`), inp = $(`#${prefix}-project-new`);
+  const list = [...META.projects]; if (value && !list.includes(value)) list.unshift(value);
+  options(sel, [...list.map(p => [p, p]), [NEW_PROJECT, "＋ Proyecto nuevo…"]], prefix === "up" ? "Elige proyecto" : "Sin proyecto", value || "");
+  inp.hidden = true; inp.value = "";
+  sel.onchange = () => { inp.hidden = sel.value !== NEW_PROJECT; if (!inp.hidden) inp.focus(); if (prefix === "up") validate(); };
+  inp.oninput = () => { if (prefix === "up") validate(); };
+}
+const projectValue = prefix => { const v = $(`#${prefix}-project`).value; return (v === NEW_PROJECT ? $(`#${prefix}-project-new`).value : v).trim(); };
 const materialsFor = tech => META.materials.filter(m => !tech || m.technology === tech).map(m => [m.name, m.name + (m.price == null ? " (sin precio)" : "")]);
 
 async function loadMeta() {
@@ -291,7 +307,7 @@ async function loadMeta() {
   $("#file").accept = META.extensions.join(",");
 }
 
-async function loadJobs() { JOBS = await (await fetch("/api/jobs?limit=2000")).json(); render(); }
+async function loadJobs() { JOBS = await (await fetch("/api/jobs?limit=100000")).json(); render(); }
 
 function jobRow(j) {
   const amount = j.technology === "resin" ? fmtN(j.volume_ml, "ml") : fmtN(j.filament_g, "g");
@@ -328,17 +344,27 @@ function renderQueue() {
 
 const RCOLS = [["id","Nº"],["created_at","Fecha"],["name","Pieza"],["project","Proyecto"],["printer_id","Impresora"],["material","Material"],
   ["filament_g","g / ml"],["est_time_s","Tiempo"],["cost_total","Coste"],["status","Estado"],["created_by","Subido por"],["finished_at","Terminado"],["notes","Observaciones"]];
+const COLF = {};
+const cellText = (j, k) => k === "printer_id" ? pname(j.printer_id) : k === "status" ? STATUS[j.status] : k === "filament_g" ? `${j.filament_g ?? ""} ${j.volume_ml ?? ""}`
+  : k === "est_time_s" ? fmtTime(j.est_time_s) : k === "notes" ? `${j.notes ?? ""} ${j.failure_reason ?? ""}` : (j[k] ?? "");
 function registryRows() {
   const q = $("#r-q").value.toLowerCase(), st = $("#r-status").value, pf = $("#r-printer").value, pr = $("#r-project").value;
   const from = $("#r-from").value, to = $("#r-to").value;
   return JOBS.filter(j => (!st || j.status === st) && (!pf || j.printer_id === pf) && (!pr || j.project === pr)
       && (!from || (j.created_at || "") >= from) && (!to || (j.created_at || "").slice(0,10) <= to)
-      && (!q || Object.values(j).join(" ").toLowerCase().includes(q)))
+      && (!q || Object.values(j).join(" ").toLowerCase().includes(q))
+      && Object.entries(COLF).every(([k, v]) => !v || String(cellText(j, k)).toLowerCase().includes(v)))
     .sort((a, b) => { const k = RSORT.k, x = a[k] ?? "", y = b[k] ?? ""; const r = x < y ? -1 : x > y ? 1 : 0; return RSORT.desc ? -r : r; });
 }
 function renderRegistry() {
   const rows = registryRows();
-  $("#r-head").innerHTML = "<tr>" + RCOLS.map(([k, l]) => `<th data-k="${k}">${l}${RSORT.k === k ? (RSORT.desc ? " ↓" : " ↑") : ""}</th>`).join("") + "</tr>";
+  if (!$("#r-head").innerHTML) {
+    $("#r-head").innerHTML = "<tr class=sort>" + RCOLS.map(([k, l]) => `<th data-k="${k}">${l}</th>`).join("") + "</tr>" +
+      "<tr class=colf>" + RCOLS.map(([k]) => `<th><input data-f="${k}" placeholder="filtrar"></th>`).join("") + "</tr>";
+    $("#r-head").addEventListener("input", e => { const k = e.target.dataset.f; if (k) { COLF[k] = e.target.value.toLowerCase(); renderRegistry(); } });
+  }
+  $("#r-head").querySelectorAll("tr.sort th").forEach(th => { const l = RCOLS.find(c => c[0] === th.dataset.k)[1];
+    th.textContent = l + (RSORT.k === th.dataset.k ? (RSORT.desc ? " ↓" : " ↑") : ""); });
   $("#r-body").innerHTML = rows.map(j => `<tr data-id="${j.id}"><td>${j.id}</td><td>${esc((j.created_at||"").slice(0,10))}</td><td title="${esc(j.file_name)}">${esc(j.name)}</td>
     <td>${esc(j.project || "")}</td><td>${esc(pname(j.printer_id))}</td><td>${esc(j.material || "")}</td>
     <td class="num">${j.technology === "resin" ? fmtN(j.volume_ml, "ml") : fmtN(j.filament_g, "g")}</td><td class="num">${fmtTime(j.est_time_s)}</td>
@@ -356,6 +382,7 @@ function describe(e) {
   if (e.action === "creado") return `Subido${d.impresora ? " para " + esc(pname(d.impresora)) : ""}${d.material ? " en " + esc(d.material) : ""}`;
   if (e.action === "estado") return `Estado: ${STATUS[d.de] || d.de} → <b>${STATUS[d.a] || d.a}</b>${d.motivo ? " (" + esc(d.motivo) + ")" : ""}`;
   if (e.action === "borrado") return "Borrado";
+  if (e.action === "importado") return `Importado del Excel (hoja ${esc(d.hoja)}, fila ${d.fila})`;
   if (e.action === "posición") return "Posición en la cama cambiada";
   if (e.action === "editado") return "Cambiado: " + Object.entries(d).map(([k, v]) => `${FIELD[k] || k} ${esc(v.antes ?? "—")} → ${esc(v.ahora ?? "—")}`).join(", ");
   return esc(e.action);
@@ -388,7 +415,7 @@ function nextUpload() {
     ? "Pieza sin laminar. Dinos cómo la quieres y se laminará con vuestro slicer antes de enviarla."
     : (bits.length ? "Detectado en el archivo: " + esc(bits.join(" · ")) : "No se han encontrado datos en el archivo.")
       + (CUR.sliced ? "" : `<br><span class="muted">Sin gramos ni tiempo: se calcularán al laminar.</span>`);
-  $("#up-project").value = ""; $("#up-due").value = ""; $("#up-notes").value = "";
+  projectSelect("up", ""); $("#up-due").value = ""; $("#up-notes").value = "";
   options($("#up-printer"), META.printers.map(p => [p.id, p.name]), "Elige impresora", CUR.form.printer_id);
   refreshMaterials();
   $("#up-mesh").hidden = !CUR.needs_slicing;
@@ -414,7 +441,7 @@ function refreshSupports() {
   chips($("#up-supports"), opts, CUR.form.supports, v => { CUR.form.supports = v; validate(); });
 }
 function validate() {
-  const f = CUR.form; f.project = $("#up-project").value.trim();
+  const f = CUR.form; f.project = projectValue("up");
   const missing = [];
   if (!f.project) missing.push("proyecto");
   if (!f.printer_id) missing.push("impresora");
@@ -423,7 +450,6 @@ function validate() {
   $("#up-ok").disabled = missing.length > 0;
   $("#up-hint").textContent = missing.length ? "Falta: " + missing.join(", ") : "";
 }
-$("#up-project").oninput = validate;
 $("#up-printer").onchange = e => { CUR.form.printer_id = e.target.value; refreshMaterials(); refreshSupports(); validate(); };
 $("#up-material").onchange = e => { CUR.form.material = e.target.value; validate(); };
 $("#up-cancel").onclick = async () => { await fetch(`/api/uploads/${CUR.token}`, {method:"DELETE"}); nextUpload(); };
@@ -453,7 +479,8 @@ async function openJob(id) {
   $("#d-failure-box").hidden = j.status !== "fallido";
   options($("#d-printer_id"), META.printers.map(p => [p.id, p.name]), "—", j.printer_id);
   options($("#d-material"), materialsFor(j.technology), "—", j.material);
-  for (const k of ["project","labor_h","failure_reason","notes"]) $("#d-"+k).value = j[k] ?? "";
+  for (const k of ["labor_h","failure_reason","notes"]) $("#d-"+k).value = j[k] ?? "";
+  projectSelect("d", j.project);
   const c = j.cost_detail || {};
   $("#d-cost").textContent = `Material ${fmtEur(c.material)} · amortización ${fmtEur(c.amortization)} · mano de obra ${fmtEur(c.labor)} · energía ${fmtEur(c.energy)} = ${fmtEur(c.total)}`;
   $("#d-file").href = `/api/jobs/${id}/file`;
@@ -463,7 +490,7 @@ async function openJob(id) {
 }
 $("#d-save").onclick = async () => {
   const body = {status: JOB.status, printer_id: $("#d-printer_id").value || null, material: $("#d-material").value || null,
-    project: $("#d-project").value || null, labor_h: parseFloat($("#d-labor_h").value || "0"),
+    project: projectValue("d") || null, labor_h: parseFloat($("#d-labor_h").value || "0"),
     failure_reason: $("#d-failure_reason").value || null, notes: $("#d-notes").value || null};
   const r = await fetch(`/api/jobs/${JOB.id}`, {method:"PATCH", headers:userHeaders({"Content-Type":"application/json"}), body:JSON.stringify(body)});
   if (!r.ok) { alert((await r.json()).detail); return; }
@@ -491,8 +518,20 @@ $("#views").onclick = e => { const b = e.target.closest("button"); if (!b) retur
   $("#view-cola").hidden = VIEW !== "cola"; $("#view-registro").hidden = VIEW !== "registro"; $("#hero").hidden = VIEW !== "cola";
   if (VIEW === "registro") loadFeed(); render(); };
 for (const id of ["r-q","r-status","r-printer","r-project","r-from","r-to"]) $("#"+id).addEventListener("input", renderRegistry);
-$("#r-head").onclick = e => { const th = e.target.closest("th"); if (!th) return; RSORT = {k: th.dataset.k, desc: RSORT.k === th.dataset.k ? !RSORT.desc : true}; renderRegistry(); };
+$("#r-head").onclick = e => { const th = e.target.closest("tr.sort th"); if (!th) return; RSORT = {k: th.dataset.k, desc: RSORT.k === th.dataset.k ? !RSORT.desc : true}; renderRegistry(); };
 $("#r-body").onclick = e => { const tr = e.target.closest("tr[data-id]"); if (tr) openJob(tr.dataset.id); };
+$("#r-clear").onclick = () => { for (const id of ["r-q","r-status","r-printer","r-project","r-from","r-to"]) $("#"+id).value = "";
+  document.querySelectorAll("#r-head input").forEach(i => i.value = ""); for (const k in COLF) delete COLF[k]; renderRegistry(); };
+$("#r-import").onclick = () => $("#r-import-file").click();
+$("#r-import-file").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const fd = new FormData(); fd.append("file", f);
+  $("#r-import").textContent = "Importando…";
+  const r = await fetch("/api/import/excel", {method:"POST", body:fd, headers:userHeaders()}); const d = await r.json();
+  $("#r-import").textContent = "Importar Excel";
+  if (!r.ok) { alert(d.detail); return; }
+  alert(`Importadas ${d.importadas} impresiones` + (d.ya_estaban ? ` (${d.ya_estaban} ya estaban)` : "") + "\n" +
+        Object.entries(d.por_hoja).map(([h, n]) => `${h}: ${n}`).join("\n"));
+  await loadMeta(); await loadJobs(); loadFeed(); };
 $("#r-export").onclick = () => { const p = new URLSearchParams(); if ($("#r-status").value) p.set("status", $("#r-status").value);
   if ($("#r-printer").value) p.set("printer_id", $("#r-printer").value); if ($("#r-project").value) p.set("project", $("#r-project").value);
   if ($("#r-q").value) p.set("q", $("#r-q").value); location.href = "/api/export.csv?" + p; };

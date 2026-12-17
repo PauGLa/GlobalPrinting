@@ -201,7 +201,7 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
     @app.get("/api/jobs")
     def list_jobs(status: str = "", printer_id: str = "", material: str = "", project: str = "",
                   technology: str = "", priority: str = "", q: str = "", tag: str = "",
-                  sort: str = "id", desc: bool = True, limit: int = 500, offset: int = 0):
+                  sort: str = "id", desc: bool = True, limit: int = 100000, offset: int = 0):
         filters = dict(status=status, printer_id=printer_id, material=material, project=project,
                        technology=technology, priority=priority)
         return db.list(filters, q=q or None, tag=tag or None, sort=sort, desc=desc, limit=limit, offset=offset)
@@ -273,6 +273,22 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
             raise HTTPException(404, "Archivo no encontrado")
         return FileResponse(p, filename=j["file_name"])
 
+    @app.post("/api/import/excel")
+    async def import_excel(file: UploadFile = File(...), x_user: str | None = Header(default=None)):
+        """Importa el histórico del Excel al Registro (se puede repetir: no duplica filas)."""
+        from .import_excel import import_workbook
+        if not (file.filename or "").lower().endswith((".xlsx", ".xlsm")):
+            raise HTTPException(400, "Sube el Excel (.xlsx)")
+        tmp = cfg.data_dir / "incoming" / f"import-{uuid.uuid4().hex}.xlsx"
+        with tmp.open("wb") as f:
+            shutil.copyfileobj(file.file, f)
+        try:
+            return import_workbook(cfg, db, tmp, who=unquote(x_user) if x_user else "Excel")
+        except Exception as e:
+            raise HTTPException(400, f"No se ha podido leer el Excel: {e}")
+        finally:
+            tmp.unlink(missing_ok=True)
+
     @app.get("/api/jobs/{job_id}/events")
     def job_events(job_id: int):
         return db.events(job_id)
@@ -291,7 +307,8 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         return {"kind": kind, "bed": p.get("bed") or [300, 300, 300], "printer": p.get("name"),
                 "technology": j["technology"], "placement": j.get("placement"),
                 "editable": kind == "mesh",
-                "note": None if kind != "none" else "Los .form solo se pueden ver en PreForm por ahora"}
+                "note": None if kind != "none" else ("Impresión importada del Excel: no hay archivo" if ft == "excel"
+                                                     else "Los .form solo se pueden ver en PreForm por ahora")}
 
     @app.get("/api/jobs/{job_id}/toolpath.json")
     def toolpath(job_id: int):
