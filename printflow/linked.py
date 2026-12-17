@@ -63,7 +63,7 @@ def score(name: str, file_stem: str) -> int:
     return int(50 * common / max(len(wa), 1)) if common else 0
 
 
-def candidates(folder: Path, name: str) -> list[dict]:
+def candidates(folder: Path, name: str, root: Path | None = None) -> list[dict]:
     if folder.is_file():
         files = [folder] if folder.suffix.lower() in VIEWABLE else []
         base = folder.parent
@@ -76,7 +76,7 @@ def candidates(folder: Path, name: str) -> list[dict]:
         except OSError:
             continue
         out.append({"rel": f.relative_to(base).as_posix(), "name": f.name, "type": VIEWABLE[f.suffix.lower()],
-                    "size": size, "score": score(name, f.stem)})
+                    "size": size, "score": score(name, f.stem), "key": _key(f, root)})
     out.sort(key=lambda c: (-c["score"], c["type"] == "gcode", c["rel"].count("/"), c["name"].lower()))
     return out
 
@@ -108,11 +108,150 @@ def _scan(folder: Path) -> list[Path]:
     return files
 
 
+def _key(f: Path, root: Path | None) -> str:
+    try:
+        return f.relative_to(root).as_posix() if root else str(f)
+    except ValueError:
+        return str(f)
+
+
 def best_match(cands: list[dict]) -> dict | None:
-    """Solo se vincula sola si hay un único archivo con el mismo nombre que el trabajo."""
+    """Solo se vincula sola si es seguro: un único archivo con el mismo nombre que el trabajo
+    (el mismo nombre en varios formatos o copias idénticas en varias carpetas cuentan como uno)."""
     top = [c for c in cands if c["score"] == 100]
-    types = {c["type"] for c in top}
-    if len(top) == 1 or (top and len(types) == len(top)):
-        # mismo nombre en varios formatos: se prefiere la malla (stl/3mf) al gcode
-        return top[0]
+    if not top:
+        return None
+    meshes = [c for c in top if c["type"] != "gcode"] or top
+    by_type = {}
+    for c in meshes:
+        by_type.setdefault(c["type"], set()).add(c["size"])
+    if all(len(sizes) == 1 for sizes in by_type.values()):
+        return sorted(meshes, key=lambda c: (c["rel"].count("/"), c["rel"]))[0]
+    return None  # mismo nombre pero archivos distintos: que elija una persona
+
+
+# ---- Búsqueda por nombre en todo el proyecto (cuando la ruta del Excel ya no vale) ----
+
+def project_dir(route: str | None, project: str | None, root: Path | None) -> Path | None:
+    """Carpeta del proyecto en el Drive: la de la ruta, o la que se llama como el proyecto."""
+    if root is None:
+        return None
+    if route:
+        parts = PureWindowsPath(str(route).strip().strip('"')).parts
+        idx = next((i for i, p in enumerate(parts) if p.strip().lower() == _ANCHOR), None)
+        if idx is not None and len(parts) > idx + 1 and (root / parts[idx + 1]).is_dir():
+            return root / parts[idx + 1]
+    if not project:
+        return None
+    try:
+        dirs = [d for d in root.iterdir() if d.is_dir()]
+    except OSError:
+        return None
+    want = _norm(project)
+    for test in (lambda d: d.name.lower() == project.lower(),
+                 lambda d: _norm(d.name) == want,
+                 lambda d: _norm(d.name.split(" - ")[0].split("_")[0]) == want):
+        hits = [d for d in dirs if test(d)]
+        if len(hits) == 1:
+            return hits[0]
     return None
+
+
+class ProjectIndex:
+    """Lista de piezas (stl/3mf/gcode) de cada proyecto del Drive, hecha en segundo plano.
+
+    Recorrer un proyecto entero del Drive puede tardar minutos, así que la primera vez se lanza
+    en un hilo y se guarda en disco; mientras tanto la ficha dice "buscando". Se rehace cada 12 h."""
+
+    MAX_AGE = 12 * 3600
+
+    def __init__(self, cache_dir: Path):
+        self.cache_dir = cache_dir
+        self._mem: dict[str, tuple[float, list[dict]]] = {}
+        self._building: set[str] = set()
+        self._lock = threading.Lock()
+
+    def _file(self, folder: Path) -> Path:
+        import hashlib
+        return self.cache_dir / (hashlib.sha1(str(folder).encode()).hexdigest()[:16] + ".json")
+
+    def get(self, folder: Path, wait: float = 0) -> list[dict] | None:
+        """Archivos del proyecto, o None si aún se está buscando."""
+        import json
+        key = str(folder)
+        with self._lock:
+            hit = self._mem.get(key)
+        if hit is None and self._file(folder).exists():
+            try:
+                d = json.loads(self._file(folder).read_text(encoding="utf-8"))
+                hit = (d["at"], d["files"])
+                with self._lock:
+                    self._mem[key] = hit
+            except (OSError, ValueError, KeyError):
+                hit = None
+        if hit is None or time.time() - hit[0] > self.MAX_AGE:
+            self._start(folder)
+            if wait:
+                t0 = time.monotonic()
+                while key in self._building and time.monotonic() - t0 < wait:
+                    time.sleep(0.05)
+                with self._lock:
+                    hit = self._mem.get(key) or hit
+        return hit[1] if hit else None
+
+    def building(self, folder: Path) -> bool:
+        return str(folder) in self._building
+
+    def _start(self, folder: Path) -> None:
+        with self._lock:
+            if str(folder) in self._building:
+                return
+            self._building.add(str(folder))
+        threading.Thread(target=self._build, args=(folder,), daemon=True, name="drive-index").start()
+
+    def _build(self, folder: Path) -> None:
+        import json
+        import os
+        files = []
+        try:
+            stack = [folder]
+            while stack:
+                d = stack.pop()
+                try:
+                    with os.scandir(d) as it:
+                        for e in it:
+                            try:
+                                if e.is_dir(follow_symlinks=False):
+                                    stack.append(Path(e.path))
+                                elif os.path.splitext(e.name)[1].lower() in VIEWABLE:
+                                    files.append({"rel": Path(e.path).relative_to(folder).as_posix(),
+                                                  "size": e.stat().st_size})
+                            except OSError:
+                                continue
+                except OSError:
+                    continue
+            now = time.time()
+            with self._lock:
+                self._mem[str(folder)] = (now, files)
+            try:
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                self._file(folder).write_text(json.dumps({"folder": str(folder), "at": now, "files": files}),
+                                              encoding="utf-8")
+            except OSError:
+                pass
+        finally:
+            with self._lock:
+                self._building.discard(str(folder))
+
+
+def name_matches(folder: Path, files: list[dict], name: str, root: Path | None, min_score: int = 70) -> list[dict]:
+    out = []
+    for f in files:
+        rel = f["rel"]
+        stem = rel.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        sc = score(name, stem)
+        if sc >= min_score:
+            out.append({"rel": rel, "name": rel.rsplit("/", 1)[-1], "type": VIEWABLE[Path(rel).suffix.lower()],
+                        "size": f["size"], "score": sc, "key": _key(folder / rel, root)})
+    out.sort(key=lambda c: (-c["score"], c["type"] == "gcode", c["rel"].count("/"), c["rel"].lower()))
+    return out

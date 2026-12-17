@@ -505,22 +505,33 @@ $("#d-save").onclick = async () => {
   $("#dlg").close(); await loadMeta(); loadJobs(); if (VIEW === "registro") loadFeed();
 };
 $("#d-close").onclick = () => $("#dlg").close();
-async function loadLinked(id) {
-  const box = $("#d-link"); box.textContent = "Buscando en el Drive…";
-  await fetch(`/api/jobs/${id}/preview`);  // vincula sola si hay un archivo con el mismo nombre
+async function loadLinked(id, tries = 0) {
+  const box = $("#d-link"); if (!tries) box.textContent = "Buscando en el Drive…";
+  await fetch(`/api/jobs/${id}/preview`);  // vincula sola si es seguro
   const d = await (await fetch(`/api/jobs/${id}/linked`)).json();
-  if (JOB.id != id) return;
+  if (JOB.id != id || $("#d-link-box").hidden) return;
   if (!d.drive) { box.textContent = "El Drive no está disponible en el PC donde corre PrintFlow."; return; }
-  if (!d.folder) { box.innerHTML = `No se encuentra la carpeta de la ruta del Excel:<br><code>${esc(d.route || "sin ruta")}</code>`; return; }
   const cur = d.linked ? d.linked.replace(/\\/g, "/").split("/").pop() : null;
   const kb = n => n > 1e6 ? (n/1e6).toFixed(1) + " MB" : Math.round(n/1e3) + " KB";
-  box.innerHTML = `<div style="font-size:12px;margin-bottom:6px" title="${esc(d.folder)}">${cur ? "✓ Vinculada: <b>" + esc(cur) + "</b> · " : ""}${d.candidates.length} archivo(s) en la carpeta</div>` +
-    (d.candidates.length ? `<div class="cands">` + d.candidates.map(c =>
-      `<button class="ghost ${cur === c.name ? "on" : ""}" data-rel="${esc(c.rel)}">${c.score === 100 ? '<span class="tag">mismo nombre</span>' : ""}<span>${esc(c.rel)}</span><span class="muted" style="margin-left:auto">${kb(c.size)}</span></button>`).join("") + `</div>`
-      : `<div>No hay STL, 3MF ni gcode en esa carpeta.</div>`);
+  const list = (items, showPath) => `<div class="cands">` + items.map(c =>
+    `<button class="ghost ${cur === c.name ? "on" : ""}" data-key="${esc(c.key)}">${c.score === 100 ? '<span class="tag">mismo nombre</span>' : ""}<span>${esc(showPath ? c.rel : c.rel)}</span><span class="muted" style="margin-left:auto">${kb(c.size)}</span></button>`).join("") + `</div>`;
+  let html = cur ? `<div style="font-size:12px;margin-bottom:6px">✓ En el visor 3D: <b>${esc(cur)}</b></div>` : "";
+  if (d.folder && d.candidates.length) {
+    html += `<div style="font-size:12px;margin:4px 0" title="${esc(d.folder)}">En la carpeta de la ruta (${d.candidates.length}):</div>` + list(d.candidates);
+  } else {
+    html += `<div style="font-size:12px;margin:4px 0">${d.folder ? "La carpeta de la ruta no tiene STL, 3MF ni gcode." : "La ruta del Excel ya no existe" + (d.route ? "" : " (fila sin ruta)") + "."}</div>`;
+  }
+  const bn = d.by_name;
+  if (bn && bn.project && !(d.folder && d.candidates.some(c => c.score === 100))) {
+    if (bn.building) html += `<div style="font-size:12px;margin:6px 0">Buscando «${esc(JOB.name)}» por nombre en ${esc(bn.project)}… (la primera vez puede tardar)</div>`;
+    else if (bn.matches.length) html += `<div style="font-size:12px;margin:6px 0">Con un nombre parecido en ${esc(bn.project)}:</div>` + list(bn.matches.slice(0, 20), true);
+    else html += `<div style="font-size:12px;margin:6px 0">No hay ninguna pieza con ese nombre en ${esc(bn.project)}.</div>`;
+  } else if (bn && !bn.project && !d.folder) html += `<div style="font-size:12px;margin:6px 0">No se encuentra la carpeta del proyecto en el Drive.</div>`;
+  box.innerHTML = html;
+  if (bn && bn.building && tries < 100) setTimeout(() => loadLinked(id, tries + 1), 3000);
 }
-$("#d-link").onclick = async e => { const b = e.target.closest("button[data-rel]"); if (!b) return;
-  const r = await fetch(`/api/jobs/${JOB.id}/link`, {method:"POST", headers:userHeaders({"Content-Type":"application/json"}), body:JSON.stringify({rel: b.dataset.rel})});
+$("#d-link").onclick = async e => { const b = e.target.closest("button[data-key]"); if (!b) return;
+  const r = await fetch(`/api/jobs/${JOB.id}/link`, {method:"POST", headers:userHeaders({"Content-Type":"application/json"}), body:JSON.stringify({key: b.dataset.key})});
   if (!r.ok) { alert((await r.json()).detail); return; }
   const v = await import("/viewer.js"); $("#dlg").close(); v.openViewer(JOB.id, JOB.name); };
 $("#d-delete").onclick = async () => { if (confirm("¿Borrar este trabajo?")) { await fetch(`/api/jobs/${JOB.id}`, {method:"DELETE", headers:userHeaders()}); $("#dlg").close(); loadJobs(); } };

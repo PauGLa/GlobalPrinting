@@ -25,7 +25,9 @@ from .config import Config, load_config
 from .db import DB, MESH_TYPES, PRIORITIES, QUALITIES, STATUSES, SUPPORTS
 from .excel_mirror import ExcelMirror
 from .ingest import Ingestor
-from .linked import VIEWABLE, best_match, candidates, drive_root, resolve_route
+from .linked import (VIEWABLE, ProjectIndex, best_match, candidates, drive_root, name_matches, project_dir,
+                     resolve_route)
+from .linked import _norm as _norm_name
 from .parsers import supported_extensions
 from .preview import cached_toolpath, threemf_to_stl
 from .projects import drive_projects
@@ -80,7 +82,7 @@ class UploadConfirm(BaseModel):
 
 
 class LinkBody(BaseModel):
-    rel: str | None = None  # archivo dentro de la carpeta de la ruta; vacío = desvincular
+    key: str | None = None  # archivo relativo a la carpeta "LCD Projects" del Drive; vacío = desvincular
 
 
 class JobPatch(BaseModel):
@@ -370,42 +372,74 @@ def create_app(cfg: Config | None = None, *, start_watcher: bool = True) -> Fast
         raise HTTPException(400, "Sin malla para este formato")
 
     # ---- Piezas del Excel antiguo: buscar su archivo en el Drive ----
+    index = ProjectIndex(cfg.data_dir / "drive-index")
+
+    def _root() -> Path | None:
+        return drive_root(cfg.server.get("projects_folders"))
+
     def _route_folder(j: dict) -> Path | None:
         return resolve_route(j.get("source_path"), cfg.server.get("projects_folders"))
 
-    def _auto_link(j: dict) -> None:
+    def _by_name(j: dict, wait: float = 0) -> dict:
+        """Busca la pieza por nombre en todo el proyecto (para rutas que ya no existen)."""
+        root = _root()
+        pd = project_dir(j.get("source_path"), j.get("project"), root)
+        if not pd:
+            return {"project": None, "building": False, "matches": []}
+        files = index.get(pd, wait=wait)
+        return {"project": pd.name, "building": files is None,
+                "matches": name_matches(pd, files, j["name"], root) if files is not None else []}
+
+    def _set_link(j: dict, path: Path, how: str, who: str | None) -> None:
+        root = _root()
+        try:
+            shown = path.resolve().relative_to(root.resolve()).as_posix()
+        except (ValueError, AttributeError, OSError):
+            shown = str(path)
+        db.update(j["id"], {"linked_path": str(path), "placement": None})
+        db.log(j["id"], "vinculado", who, {"archivo": shown, "cómo": how})
+
+    def _auto_link(j: dict, wait: float = 0) -> None:
+        root = _root()
         folder = _route_folder(j)
-        if folder and (best := best_match(candidates(folder, j["name"]))):
-            base = folder if folder.is_dir() else folder.parent
-            db.update(j["id"], {"linked_path": str(base / best["rel"])})
-            db.log(j["id"], "vinculado", "PrintFlow", {"archivo": best["rel"]})
+        if folder and (best := best_match(candidates(folder, j["name"], root))):
+            return _set_link(j, root / best["key"], "misma carpeta que la ruta del Excel", "PrintFlow")
+        # La ruta no existe o no tiene ningún archivo con ese nombre: se busca por nombre en el proyecto,
+        # y solo se vincula si es seguro (nombre idéntico, no genérico, y un único archivo).
+        if len(_norm_name(j["name"])) < 6:
+            return
+        found = _by_name(j, wait)
+        if (best := best_match(found["matches"])):
+            _set_link(j, root / best["key"], "mismo nombre en el proyecto", "PrintFlow")
 
     @app.get("/api/jobs/{job_id}/linked")
     def linked(job_id: int):
         j = _job(job_id)
         folder = _route_folder(j)
+        root = _root()
         return {"route": j.get("source_path"), "folder": str(folder) if folder else None,
-                "drive": bool(drive_root(cfg.server.get("projects_folders"))),
-                "linked": j.get("linked_path"),
-                "candidates": candidates(folder, j["name"])[:40] if folder else []}
+                "drive": bool(root), "linked": j.get("linked_path"),
+                "candidates": candidates(folder, j["name"], root)[:40] if folder else [],
+                "by_name": _by_name(j) if j["file_type"] == "excel" else None}
 
     @app.post("/api/jobs/{job_id}/link")
     def link(job_id: int, body: LinkBody, x_user: str | None = Header(default=None)):
         j = _job(job_id)
         if j["file_type"] != "excel":
             raise HTTPException(400, "Solo para impresiones del Excel antiguo")
-        path = None
-        if body.rel:
-            folder = _route_folder(j)
-            if not folder:
-                raise HTTPException(400, "No se encuentra la carpeta de la ruta en el Drive")
-            base = (folder if folder.is_dir() else folder.parent).resolve()
-            path = (base / body.rel).resolve()
-            if base not in path.parents or not path.is_file() or path.suffix.lower() not in VIEWABLE:
-                raise HTTPException(400, "Archivo no válido")
-        db.update(job_id, {"linked_path": str(path) if path else None, "placement": None})
-        db.log(job_id, "vinculado" if path else "desvinculado", unquote(x_user) if x_user else None,
-               {"archivo": body.rel} if path else None)
+        who = unquote(x_user) if x_user else None
+        if not body.key:
+            db.update(job_id, {"linked_path": None, "placement": None})
+            db.log(job_id, "desvinculado", who)
+            return _job(job_id)
+        root = _root()
+        if not root:
+            raise HTTPException(400, "El Drive no está disponible en este PC")
+        root = root.resolve()
+        path = (root / body.key).resolve()
+        if root not in path.parents or not path.is_file() or path.suffix.lower() not in VIEWABLE:
+            raise HTTPException(400, "Archivo no válido")
+        _set_link(j, path, "elegido a mano", who)
         return _job(job_id)
 
     @app.get("/api/excel-mirror")

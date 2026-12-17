@@ -258,8 +258,10 @@ def test_excel_rows_link_drive_files(cfg, tmp_path):
         lk = c.get(f"/api/jobs/{b['id']}/linked").json()
         assert lk["folder"] == str(folder) and [x["rel"] for x in lk["candidates"]][0] == "sub/otra_pieza_v2.stl"
         assert "KEYA_PRUEBA_97ML.form" not in [x["name"] for x in lk["candidates"]]
-        assert c.post(f"/api/jobs/{b['id']}/link", json={"rel": "../../../../../secreto.stl"}).status_code == 400
-        assert c.post(f"/api/jobs/{b['id']}/link", json={"rel": "sub/otra_pieza_v2.stl"}).status_code == 200
+        key = lk["candidates"][0]["key"]
+        assert key == "KEYA - I67/3_MODELING/PRINT_260810/sub/otra_pieza_v2.stl"
+        assert c.post(f"/api/jobs/{b['id']}/link", json={"key": "../secreto.stl"}).status_code == 400
+        assert c.post(f"/api/jobs/{b['id']}/link", json={"key": key}).status_code == 200
         assert c.get(f"/api/jobs/{b['id']}/preview").json()["kind"] == "mesh"
         assert c.get(f"/api/jobs/{b['id']}/file").content == stl
 
@@ -272,3 +274,52 @@ def test_resolve_route_not_project_root(tmp_path):
     assert resolve_route(r + r"\3_MODELING\borrada\x", [str(drive)]) == drive / "KEYA - I67" / "3_MODELING"
     assert resolve_route(r + r"\no_existe\x", [str(drive)]) is None  # no se recorre el proyecto entero
     assert resolve_route(None, [str(drive)]) is None
+
+
+def test_excel_rows_found_by_name(cfg, tmp_path):
+    import struct
+    import time
+
+    import openpyxl
+    drive = tmp_path / "LCD Projects"
+    proj = drive / "LEVEL - I64"
+    (proj / "03_Modelling").mkdir(parents=True)
+    (proj / "99_Archivo" / "2026" / "07" / "PRINT").mkdir(parents=True)
+    (proj / "old" / "a").mkdir(parents=True)
+    (proj / "old" / "b").mkdir(parents=True)
+    tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0)
+    stl = b"\0" * 80 + struct.pack("<I", 1) + tri
+    (proj / "99_Archivo" / "2026" / "07" / "PRINT" / "20260701_LEVEL_BODY.stl").write_bytes(stl)
+    (proj / "old" / "a" / "tapa_lateral.stl").write_bytes(stl)                # mismo nombre, archivos distintos
+    (proj / "old" / "b" / "tapa_lateral.stl").write_bytes(stl + b"\0\0")
+    cfg.server["projects_folders"] = [str(drive)]
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "RESINA"
+    ws.append(["Num", "Prioritat", "Nom", "Projecte", "Demanat", "Entrega desitjada", "Iniciat", "Entrega prevista",
+               "Estat", "Impressió", "Ruta", "Resina", "ml", "Cost (€)"])
+    ws.append([1, "Mitja", "20260701_LEVEL_BODY", "Level", None, None, None, None, "Fet", None,
+               r"G:\Unitats compartides\LCD Projects\LEVEL - I64\03_Modelling\0_PRINT_borrada", "Grey pro", 9, None])
+    ws.append([2, "Mitja", "tapa_lateral", "Level", None, None, None, None, "Fet", None, None, "Grey pro", 9, None])
+    path = tmp_path / "x.xlsx"
+    wb.save(path)
+    with TestClient(create_app(cfg, start_watcher=False)) as c:
+        c.post("/api/import/excel", files={"file": ("x.xlsx", path.open("rb"))})
+        jobs = {j["name"]: j for j in c.get("/api/jobs").json()}
+        a, b = jobs["20260701_LEVEL_BODY"], jobs["tapa_lateral"]
+        # la ruta no existe: se busca por nombre en el proyecto (en segundo plano) y, al ser seguro, se vincula
+        for _ in range(50):
+            if c.get(f"/api/jobs/{a['id']}/preview").json()["kind"] == "mesh":
+                break
+            time.sleep(0.1)
+        pv = c.get(f"/api/jobs/{a['id']}/preview").json()
+        assert pv["kind"] == "mesh" and pv["file"] == "20260701_LEVEL_BODY.stl"
+        assert c.get(f"/api/jobs/{a['id']}/events").json()[0]["detail"]["cómo"] == "mismo nombre en el proyecto"
+        # sin ruta, proyecto "Level" -> carpeta "LEVEL - I64"; dos archivos distintos con ese nombre: no se elige solo
+        for _ in range(50):
+            lk = c.get(f"/api/jobs/{b['id']}/linked").json()
+            if not lk["by_name"]["building"]:
+                break
+            time.sleep(0.1)
+        assert lk["by_name"]["project"] == "LEVEL - I64" and len(lk["by_name"]["matches"]) == 2
+        assert c.get(f"/api/jobs/{b['id']}/preview").json()["kind"] == "none"
