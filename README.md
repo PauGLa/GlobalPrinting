@@ -13,7 +13,8 @@ Se ejecuta en un PC de la oficina y todo el mundo entra desde el navegador (red 
    Incluye el **motor de laminado** (OrcaSlicer por línea de comandos para FDM, Formlabs Local API para resina),
    necesario para sacar gramos y tiempo de los `.3mf` sin laminar.
    **Subir un STL con requisitos**: el usuario elige material, impresora, "rígida / estándar / rápida / flexible"
-   y tipo de soportes (ninguno, normales, árbol); la app traduce eso a un perfil, lamina, enseña la vista previa
+   y tipo de soportes (ninguno, normales, árbol); la app elige uno de **vuestros perfiles exportados del slicer**
+   (no genera G-code propio: siempre lamina el slicer real), lamina, enseña la vista previa
    con gramos, tiempo y coste, y al confirmar lo envía.
 3. **Envío a impresoras**: conectores Moonraker, OctoPrint y Formlabs Local API, cola y estado en vivo.
 4. **Presupuestos y puesta en marcha**: PDF/CSV, servicio en el PC de la oficina, guía para el equipo.
