@@ -848,6 +848,11 @@ function camOpen(card) {
     return;
   }
   if (cam.kind === "mjpeg") { el.innerHTML = `<img src="${esc(cam.url)}" alt="">${cap}`; return; }
+  if (cam.kind === "go2rtc") {
+    el.innerHTML = `<iframe src="${location.protocol}//${location.hostname}:${cam.port}/stream.html?src=${encodeURIComponent(cam.src)}&mode=mse,webrtc"
+      style="display:block;width:100%;aspect-ratio:16/9;border:0;background:#000" allow="autoplay"></iframe>${cap}`;
+    return;
+  }
   el.innerHTML = `<video autoplay muted playsinline></video>${cap}`;
   const video = el.querySelector("video"), me = CAM;
   el.querySelector(".cap").textContent = p.name + " · conectando…";

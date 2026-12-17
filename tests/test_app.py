@@ -553,3 +553,21 @@ def test_live_formlabs_states():
     p = formlabs({**base, "status": "Printing", "estimated_print_time_remaining_ms": 3_600_000})
     assert p["state"] == "imprimiendo" and p["remaining_s"] == 3600
     assert formlabs({"is_connected": False, "status": "Printing"})["state"] == "desconectada"
+
+
+def test_live_camera_via_go2rtc(cfg, monkeypatch):
+    import httpx
+    from printflow import live
+    puts = []
+    monkeypatch.setattr(live.httpx, "put", lambda url, **kw: puts.append((url, kw["params"])) or httpx.Response(200))
+    monkeypatch.setattr(live, "creality", lambda host: {"online": True, "state": "libre", "camera": {"kind": "webrtc_creality"}})
+    k1 = next(p for p in cfg.printers if p["id"] == "k1max")
+    k1.update(host="10.0.0.5", connector="creality")
+    ls = live.LiveStatus(cfg)
+    assert ls._one(k1, None)["camera"] == {"kind": "webrtc_creality"}  # sin go2rtc
+    cfg.server["go2rtc"] = {"url": "http://127.0.0.1:1984", "port": 1984}
+    cam = ls._one(k1, None)["camera"]
+    assert cam == {"kind": "go2rtc", "src": "k1max", "port": 1984}
+    assert puts[0][1]["src"] == "webrtc:http://10.0.0.5:8000/call/webrtc_local#format=creality"
+    ls._one(k1, None)
+    assert len(puts) == 1  # solo se registra una vez

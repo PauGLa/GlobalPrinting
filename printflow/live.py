@@ -200,12 +200,13 @@ class LiveStatus:
         self._lock = threading.Lock()
         self._at = 0.0
         self._data: dict = {}
+        self._g2_ok: set[str] = set()
 
     def _one(self, p: dict, fl_devices) -> dict:
         conn, host = p.get("connector"), p.get("host")
         try:
             if conn == "creality" and host:
-                return creality(host)
+                return self._go2rtc(p, creality(host))
             if conn == "moonraker" and host:
                 try:
                     return moonraker(host)
@@ -213,7 +214,7 @@ class LiveStatus:
                     if isinstance(e, httpx.ConnectTimeout):
                         raise
                     try:  # p. ej. la K1 Max sin root: no tiene Moonraker pero sí el WebSocket de Creality
-                        return creality(host)
+                        return self._go2rtc(p, creality(host))
                     except (OSError, ConnectionError):
                         raise e
             if conn == "formlabs" and host:
@@ -227,6 +228,23 @@ class LiveStatus:
         if conn in ("moonraker", "creality", "formlabs") and not host:
             return {"online": None, "state": "sin_datos", "text": "Falta la IP en Ajustes"}
         return {"online": None, "state": "sin_datos", "text": "Sin red: se imprime con USB o tarjeta"}
+
+    def _go2rtc(self, p: dict, st: dict) -> dict:
+        """La cámara WebRTC de Creality no la entienden los navegadores actuales: si hay go2rtc en el PC,
+        se le pide a él (que sí sabe hablar con la K1) y el navegador la ve desde go2rtc."""
+        g = self.cfg.server.get("go2rtc") or {}
+        if not (st.get("camera") and g.get("url")):
+            return st
+        name = p["id"]
+        if name not in self._g2_ok:
+            try:
+                httpx.put(f"{g['url'].rstrip('/')}/api/streams", timeout=3, params={
+                    "name": name, "src": f"webrtc:http://{p['host']}:8000/call/webrtc_local#format=creality"})
+                self._g2_ok.add(name)
+            except httpx.HTTPError:
+                return st  # go2rtc apagado: se queda el intento directo
+        st["camera"] = {"kind": "go2rtc", "src": name, "port": int(g.get("port") or 1984)}
+        return st
 
     def get(self, force: bool = False) -> dict:
         with self._lock:
